@@ -27,8 +27,10 @@ import { utilityDecideMove } from '@ai/utilityAi';
 import { qChoose } from '@ai/qLearningAi';
 import { mctsDecideMove, MctsConfig, DEFAULT_MCTS } from '@ai/mctsAi';
 import { aiDecideStudentMlp } from '@ai/studentMlpAi';
+import { aiDecideStudentMlpLite } from '@ai/studentMlpAiLite';
+import { aiDecideStudentMlpSkirmish } from '@ai/studentMlpAiSkirmish';
 
-export type AiMode = 'heuristic' | 'utility' | 'mcts' | 'qlearning' | 'hard';
+export type AiMode = 'heuristic' | 'utility' | 'mcts' | 'qlearning' | 'hard' | 'hard-lite' | 'skirmish';
 
 export interface AiConfig {
   modeA: AiMode;
@@ -101,17 +103,32 @@ function decideMoveByMode(state: GameState, unitId: string, mode: AiMode, mctsCo
       return decideMoveByMode(state, unitId, 'heuristic');
     }
     case 'hard': {
-      // Hard mode = MLP distillato (sync, inline weights, stesso modello usato dal
-      // gioco in singlefile / GH Pages). Copre tutte le fasi gestite da legalMoves
-      // (turn-start, choosing-action, declaring-attack, awaiting-defense, awaiting-carica,
-      // awaiting-attacker-bid, awaiting-defender-bid, resolving). Fallback heuristic
-      // per eventuali fasi non gestite.
       const hardPhases: GameState['phase'][] = [
         'turn-start', 'choosing-action', 'declaring-attack', 'awaiting-defense',
         'awaiting-carica', 'awaiting-attacker-bid', 'awaiting-defender-bid', 'resolving',
       ];
       if (hardPhases.includes(state.phase)) {
         return aiDecideStudentMlp(state, unitId);
+      }
+      return decideMoveByMode(state, unitId, 'heuristic');
+    }
+    case 'hard-lite': {
+      const hardPhases: GameState['phase'][] = [
+        'turn-start', 'choosing-action', 'declaring-attack', 'awaiting-defense',
+        'awaiting-carica', 'awaiting-attacker-bid', 'awaiting-defender-bid', 'resolving',
+      ];
+      if (hardPhases.includes(state.phase)) {
+        return aiDecideStudentMlpLite(state, unitId);
+      }
+      return decideMoveByMode(state, unitId, 'heuristic');
+    }
+    case 'skirmish': {
+      const hardPhases: GameState['phase'][] = [
+        'turn-start', 'choosing-action', 'declaring-attack', 'awaiting-defense',
+        'awaiting-carica', 'awaiting-attacker-bid', 'awaiting-defender-bid', 'resolving',
+      ];
+      if (hardPhases.includes(state.phase)) {
+        return aiDecideStudentMlpSkirmish(state, unitId);
       }
       return decideMoveByMode(state, unitId, 'heuristic');
     }
