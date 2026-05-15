@@ -9,7 +9,7 @@ import { GameState, appendLog, updateUnit, PendingAction, MoveInProgress } from 
 import { Unit } from '@entities/Unit';
 import { GameEvent, EventDeclareAttack } from './events';
 import { createRng } from '@utils/rng';
-import { applyTurnStart, applySlancioPenalty } from './turn';
+import { applyTurnStart, applyTurnStartWithRoll, applySlancioPenalty, applyImpetoTransfer, getMaxSlancioRoll } from './turn';
 import { computeTurnOrder, checkGameOver } from './round';
 import { hexDistance } from './hex/distance';
 import { hexLine } from './hex/line';
@@ -49,7 +49,9 @@ export function reduce(state: GameState, event: GameEvent): GameState {
     case 'START_ROUND':
       return doStartRound(state);
     case 'START_TURN':
-      return doStartTurn(state, event.slancioDice, event.impetoToSlancio ?? 0);
+      return doStartTurn(state, event.slancioDice, event.impetoToSlancio, event.deferTransfer);
+    case 'IMPETO_TRANSFER':
+      return doImpetoTransfer(state, event.amount);
     case 'MOVE':
       return doMove(state, event.unitId, event.targetHex);
     case 'DECLARE_ATTACK':
@@ -118,7 +120,12 @@ function doStartRound(state: GameState): GameState {
   };
 }
 
-function doStartTurn(state: GameState, slancioDice: number, impetoToSlancio: number = 0): GameState {
+function doStartTurn(
+  state: GameState,
+  slancioDice: number,
+  impetoToSlancio: number | undefined,
+  deferTransfer: boolean | undefined,
+): GameState {
   const reject = ensurePhase(state, 'START_TURN', ['turn-start']);
   if (reject) return reject;
   const unitId = state.turnOrder[state.currentTurnIdx];
@@ -128,7 +135,20 @@ function doStartTurn(state: GameState, slancioDice: number, impetoToSlancio: num
   if (!unit.alive) return rejectEvent(state, 'START_TURN', `unit ${unitId} non viva`);
 
   const rng = createRng(state.rngSeed);
-  const updated = applyTurnStart(unit, slancioDice, rng, impetoToSlancio);
+  // Path A (default + back-compat): atomico, applica anche transfer in un colpo.
+  //   Quando `deferTransfer=false/undefined` → fase finale 'choosing-action'.
+  //   Usato da AI e test golden.
+  // Path B (deferTransfer=true): rolla SOLO il tiro, ignora impetoToSlancio (≡ 0
+  //   in questa chiamata), transiziona a 'awaiting-impeto-transfer' se ha senso
+  //   (impeto > 0 e headroom > 0 dopo il roll), altrimenti direttamente a
+  //   'choosing-action'. Il transfer va richiesto via `IMPETO_TRANSFER` separato.
+  //   Usato dall'UI umana per parametrizzare lo slider sul tiro VERO.
+  const transferThisCall = deferTransfer ? 0 : (impetoToSlancio ?? 0);
+  // Path B (deferTransfer=true): usa la variante con dadi esposti per l'animazione UI.
+  // Path A (atomic): non c'è bisogno dell'animazione (AI/test).
+  const { unit: updated, slancioDice: rolledDice } = deferTransfer
+    ? applyTurnStartWithRoll(unit, slancioDice, rng, transferThisCall)
+    : { unit: applyTurnStart(unit, slancioDice, rng, transferThisCall), slancioDice: [] as number[] };
 
   let newState = updateUnit(state, unitId, {
     dadiAzione: updated.dadiAzione,
@@ -144,12 +164,58 @@ function doStartTurn(state: GameState, slancioDice: number, impetoToSlancio: num
     newState,
     `${unit.name}: turno start (dadi ${updated.dadiAzione}, impeto ${updated.impeto}, slancio ${updated.slancio})`,
   );
+
+  // Path B: se ha senso fermarsi sullo slider transfer, fase = 'awaiting-impeto-transfer'.
+  let nextPhase: GameState['phase'] = 'choosing-action';
+  if (deferTransfer) {
+    const maxRoll = getMaxSlancioRoll(updated);
+    const headroom = Math.max(0, maxRoll - updated.slancio);
+    if (updated.impeto > 0 && headroom > 0) {
+      nextPhase = 'awaiting-impeto-transfer';
+    }
+  }
+
+  // Path B: espone i dadi rolled per l'animazione UI. Path A (AI): undefined.
+  const newLastSlancioRoll = deferTransfer && rolledDice.length > 0
+    ? { unitId, dice: rolledDice, total: updated.slancio }
+    : undefined;
+
   return {
     ...newState,
-    phase: 'choosing-action',
+    phase: nextPhase,
     rngSeed: rng.getState(),
     lastResolution: undefined,
+    lastSlancioRoll: newLastSlancioRoll,
   };
+}
+
+/**
+ * D-044 step 2: applica il transfer impeto→slancio dopo che lo slancio è stato
+ * rollato (vedi `START_TURN` path B). Cap finale calcolato in `applyImpetoTransfer`
+ * sullo slancio reale, non più sul tiro massimo teorico.
+ */
+function doImpetoTransfer(state: GameState, amount: number): GameState {
+  const reject = ensurePhase(state, 'IMPETO_TRANSFER', ['awaiting-impeto-transfer']);
+  if (reject) return reject;
+  const unitId = state.turnOrder[state.currentTurnIdx];
+  if (!unitId) return rejectEvent(state, 'IMPETO_TRANSFER', 'turnOrder vuoto');
+  const unit = state.units[unitId];
+  if (!unit) return rejectEvent(state, 'IMPETO_TRANSFER', `unit ${unitId} non trovata`);
+
+  const updated = applyImpetoTransfer(unit, amount);
+  let newState = updateUnit(state, unitId, {
+    impeto: updated.impeto,
+    slancio: updated.slancio,
+  });
+  if (amount > 0 && (updated.impeto !== unit.impeto || updated.slancio !== unit.slancio)) {
+    const transferred = unit.impeto - updated.impeto;
+    newState = appendLog(
+      newState,
+      `${unit.name}: transfer impeto→slancio = ${transferred} (impeto ${updated.impeto}, slancio ${updated.slancio})`,
+    );
+  }
+  // Reset lastSlancioRoll: l'animazione UI è già stata mostrata.
+  return { ...newState, phase: 'choosing-action', lastSlancioRoll: undefined };
 }
 
 /**

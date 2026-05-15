@@ -6,7 +6,7 @@ import { CombatLog } from '@ui/CombatLog';
 import { ActionMenu, ActionMenuItem } from '@ui/ActionMenu';
 import { DiceChoiceUI } from '@ui/DiceChoiceUI';
 import { SliderChoiceUI } from '@ui/SliderChoiceUI';
-import { playCombatRoll } from '@ui/DiceRollAnimation';
+import { playCombatRoll, playDiceRoll } from '@ui/DiceRollAnimation';
 import { uiScale } from '@ui/uiScale';
 import { HandoffOverlay } from '@ui/HandoffOverlay';
 import { GameOverOverlay } from '@ui/GameOverOverlay';
@@ -36,7 +36,8 @@ import { hexLine } from '@core/hex/line';
 import { Axial } from '@core/hex/coords';
 import { getWeapon } from '@data/weapons';
 import { getShield } from '@data/shields';
-import { canFireRanged } from '@core/ranged';
+import { canFireRanged, computeLoS } from '@core/ranged';
+import { getArmor } from '@data/armors';
 import {
   aiDecideAction,
   aiDecideAttackerDice,
@@ -45,7 +46,18 @@ import {
   aiDecideDefense,
   aiDecideTurnStart,
 } from '@ai/basicAi';
-import { aiDecideStudentMlp as aiDecideHard } from '@ai/studentMlpAi';
+import { aiDecideStudentMlp as aiDecideHardFull } from '@ai/studentMlpAi';
+import { aiDecideStudentMlpLite } from '@ai/studentMlpAiLite';
+
+/**
+ * Dispatch helper: ritorna l'AI MLP appropriata in base al livello.
+ * - 'hard-lite' → variant B (52K params, leggero per skirmish)
+ * - 'hard' o 'expert' → variant Full (197K params, default storico)
+ */
+function aiDecideHard(state: any, unitId: any, level?: 'hard-lite' | 'hard' | 'expert'): any {
+  if (level === 'hard-lite') return aiDecideStudentMlpLite(state, unitId);
+  return aiDecideHardFull(state, unitId);
+}
 import { aiDecideExpert, preloadStudentMulti } from '@ai/studentMultiAi';
 // "Hard" = MLP distillato sync dal Deep CFR multi-matchup (commit aa9d4e1, 6/5/2026).
 // Il vecchio DT distillato dal PPO v14 (src/ai/dtAI*.ts) è stato rimosso col cleanup
@@ -88,10 +100,11 @@ export class BattleScene extends Phaser.Scene {
   private controlMode: Record<FactionId, 'human' | 'ai'> = { A: 'human', B: 'ai' };
   /** Livello AI per fazione.
    * - 'easy' = basicAi heuristic
-   * - 'hard' = DT distillato v14 (sync)
+   * - 'hard-lite' = MLP Lite (B variant, 52K params, ~270KB)
+   * - 'hard' = MLP Full distillato (197K params, ~770KB)
    * - 'expert' = Deep CFR multi-matchup distilled (ONNX, async). Sub-fasi usano DT come 'hard'.
    */
-  private aiLevel: Record<FactionId, 'easy' | 'hard' | 'expert'> = { A: 'easy', B: 'easy' };
+  private aiLevel: Record<FactionId, 'easy' | 'hard-lite' | 'hard' | 'expert'> = { A: 'easy', B: 'easy' };
 
   // Camera state (replicato da M2)
   private keys!: {
@@ -515,6 +528,11 @@ export class BattleScene extends Phaser.Scene {
       if (!line) return;
       const hold = event.type === 'RESOLVE_COMBAT' ? 4500 : 2500;
       this.narration.show(line, hold);
+      // SFX dedicati per i marker situazionali (sovrapposti al suono normale).
+      if (line.markers) {
+        if (line.markers.includes('first-blood')) audio.firstBlood();
+        if (line.markers.includes('hp-critical')) audio.hpCritical();
+      }
     } catch (e) {
       // Defensive: un crash del narratore non deve mai rompere il gameplay
       // eslint-disable-next-line no-console
@@ -529,7 +547,8 @@ export class BattleScene extends Phaser.Scene {
    */
   private isUiPopupPhase(s: GameState): boolean {
     switch (s.phase) {
-      case 'turn-start': // DiceChoiceUI slancio (umano) o slider impeto-slancio
+      case 'turn-start': // DiceChoiceUI slancio (umano)
+      case 'awaiting-impeto-transfer': // SliderChoiceUI impeto→slancio post-roll
       case 'declaring-attack': // DiceChoiceUI attacker dice
       case 'awaiting-defense': // DiceChoiceUI defense
       case 'awaiting-carica': // SliderChoiceUI carica
@@ -824,11 +843,12 @@ export class BattleScene extends Phaser.Scene {
 
     // Se l'unità è AI: salta handoff e gioca automaticamente
     if (this.controlMode[unit.faction] === 'ai') {
-      const isHard = this.aiLevel[unit.faction] === 'hard';
+      const lv = this.aiLevel[unit.faction];
+      const isHard = lv === 'hard' || lv === 'hard-lite';
       let slancioN: number;
       let impetoToSlancio: number | undefined;
       if (isHard) {
-        const e = aiDecideHard(this.state, unit.id);
+        const e = aiDecideHard(this.state, unit.id, lv);
         if (e.type === 'START_TURN') {
           slancioN = e.slancioDice;
           impetoToSlancio = e.impetoToSlancio;
@@ -877,15 +897,15 @@ export class BattleScene extends Phaser.Scene {
     if (!unit) return;
     if (this.controlMode[unit.faction] !== 'ai') return;
 
-    // Livelli AI: 'expert' (Deep CFR distilled, async) → 'hard' (DT) → 'easy' (heuristic).
-    // Per 'expert': solo l'azione principale del turno usa il modello distillato; le
-    // sub-fasi (CHOOSE_ATTACKER_DICE, CHOOSE_DEFENSE) ricadono su DT come 'hard'.
+    // Livelli AI: 'expert' (Deep CFR ONNX async) → 'hard' (MLP Full distillato) →
+    // 'hard-lite' (MLP B variant, leggero) → 'easy' (heuristic).
+    // Per 'expert': solo l'azione principale del turno usa ONNX; sub-fasi cadono su Full.
     const level = this.aiLevel[unit.faction];
-    const isHard = level === 'hard' || level === 'expert';
+    const isHard = level === 'hard' || level === 'hard-lite' || level === 'expert';
     const isExpert = level === 'expert';
     const event = isExpert
       ? await aiDecideExpert(this.state, unit.id)
-      : (isHard ? aiDecideHard(this.state, unit.id) : aiDecideAction(this.state, unit.id));
+      : (isHard ? aiDecideHard(this.state, unit.id, level) : aiDecideAction(this.state, unit.id));
     // Diagnostica: aggiungi al log la decisione AI cosi è visibile durante playtest.
     // Util per capire perché AI sceglie MOVE invece di ATTACK in qualche edge case.
     const choice =
@@ -960,7 +980,7 @@ export class BattleScene extends Phaser.Scene {
       if ((this.state.phase as string) === 'awaiting-carica') {
         let amount: number;
         if (isHard) {
-          const e = aiDecideHard(this.state, unit.id);
+          const e = aiDecideHard(this.state, unit.id, level);
           amount = e.type === 'CHOOSE_CARICA' ? e.amount : aiDecideCarica(this.state, unit.id);
         } else {
           amount = aiDecideCarica(this.state, unit.id);
@@ -970,7 +990,7 @@ export class BattleScene extends Phaser.Scene {
       // CHOOSE_ATTACKER_DICE: usa hard se attivo, altrimenti basic
       let diceN: number;
       if (isHard) {
-        const e = aiDecideHard(this.state, unit.id);
+        const e = aiDecideHard(this.state, unit.id, level);
         diceN = e.type === 'CHOOSE_ATTACKER_DICE' ? e.diceN : aiDecideAttackerDice(this.state, unit.id);
       } else {
         diceN = aiDecideAttackerDice(this.state, unit.id);
@@ -987,12 +1007,13 @@ export class BattleScene extends Phaser.Scene {
       const targetId = event.targetId;
       const target = this.state.units[targetId];
       if (this.controlMode[target.faction] === 'ai') {
-        const targetHard = this.aiLevel[target.faction] === 'hard';
+        const targetLv = this.aiLevel[target.faction];
+        const targetHard = targetLv === 'hard' || targetLv === 'hard-lite' || targetLv === 'expert';
         let defType: 'parry' | 'dodge' | 'none';
         let parryWith: 'weapon' | 'offhand' | undefined;
         let defDice: number;
         if (targetHard) {
-          const e = aiDecideHard(this.state, targetId);
+          const e = aiDecideHard(this.state, targetId, targetLv);
           if (e.type === 'CHOOSE_DEFENSE') {
             defType = e.defenseType;
             parryWith = e.parryWith;
@@ -1069,59 +1090,66 @@ export class BattleScene extends Phaser.Scene {
       infoLines: info,
       choices,
       onChoose: (n) => {
-        // Step 2: opzionale transfer impeto→slancio (D-044). Skip se impeto a 0.
-        if (unit.impeto > 0) {
-          this.askImpetoTransfer(unit.id, n);
+        // Path roll-then-transfer (umano): dispatch START_TURN con deferTransfer=true.
+        // Il reducer rolla e transiziona a 'awaiting-impeto-transfer' se ha senso,
+        // altrimenti direttamente a 'choosing-action'. Lo slider userà lo slancio
+        // VERO post-roll come parametro per il cap.
+        this.dispatch({ type: 'START_TURN', slancioDice: n, deferTransfer: true });
+        // Animazione visuale del tiro slancio (legge i dadi reali da lastSlancioRoll
+        // popolato dal reducer). Skip se 0 dadi tirati o nessun roll esposto.
+        const slancioRoll = this.state.lastSlancioRoll;
+        const showAnim = slancioRoll && slancioRoll.dice.length > 0;
+        const next = () => {
+          if (this.state.phase === 'awaiting-impeto-transfer') {
+            this.askImpetoTransferPostRoll();
+          } else {
+            this.showActionMenu();
+          }
+        };
+        if (showAnim) {
+          audio.dice();
+          void playDiceRoll(this, {
+            dice: slancioRoll!.dice,
+            centerX: this.scale.width / 2,
+            centerY: this.scale.height * 0.4,
+            label: `${unit.name} — slancio: ${slancioRoll!.total}`,
+            onComplete: next,
+          });
         } else {
-          this.dispatch({ type: 'START_TURN', slancioDice: n });
-          this.showActionMenu();
+          next();
         }
       },
     });
   }
 
   /**
-   * Step 2 turn-start (D-044): trasferisce N punti da impeto a slancio (1:1, gratis).
+   * D-044 step 2 — slider transfer impeto→slancio dopo che il tiro è già stato
+   * fatto. Cap reale = `min(unit.impeto, getMaxSlancioRoll(unit) - unit.slancio)`,
+   * niente più stima conservativa pre-roll.
    *
-   * Cap stretto = `min(impeto, headroomMin)` dove
-   *   `headroomMin = getMaxSlancioRoll(unit) - slancioMaxThisTurn`
-   *   `slancioMaxThisTurn = clampedDiceN*6 + flatBonus - impedimento` (tiro MAX possibile coi dadi scelti).
-   *
-   * Questo è il cap GARANTITO: anche col tiro più fortunato il transfer rientra completamente.
-   * Esempi (spadaccino base maxRoll=14):
-   *  - 0 dadi: cap = 14 (transfer pieno)
-   *  - 1 dado: cap = 14 − 8 = 6
-   *  - 2 dadi: cap = 14 − 14 = 0 (niente transfer possibile)
-   *
-   * Il reducer fa comunque clamp finale sull'headroom REALE post-tiro — qui mostriamo
-   * solo il cap conservativo per non promettere transfer che potrebbero essere troncati.
+   * Pre-condition: `state.phase === 'awaiting-impeto-transfer'`.
    */
-  private askImpetoTransfer(unitId: UnitId, slancioDiceN: number): void {
+  private askImpetoTransferPostRoll(): void {
+    const unitId = this.state.turnOrder[this.state.currentTurnIdx];
     const unit = this.state.units[unitId];
     if (!unit) return;
 
-    const ctx = makeSlancioContext();
-    const flat = countFlatBonuses(unit.skills, ctx);
-    const imp = getImpedimentTotal(unit);
-    const maxDice = 2 + countMaxDiceExtra(unit.skills, ctx);
-    // Effective dice tirabili: clamp anche al pool dadi azione corrente (come fa applyTurnStart)
-    const effectiveDice = Math.max(0, Math.min(slancioDiceN, maxDice, unit.dadiAzione));
-    const slancioMaxThisTurn = Math.max(0, effectiveDice * 6 + (effectiveDice > 0 ? flat - imp : 0));
     const maxRoll = getMaxSlancioRoll(unit);
-    const headroomMin = Math.max(0, maxRoll - slancioMaxThisTurn);
-    const cap = Math.max(0, Math.min(unit.impeto, headroomMin));
+    const headroom = Math.max(0, maxRoll - unit.slancio);
+    const cap = Math.max(0, Math.min(unit.impeto, headroom));
 
     const info: string[] = [
+      `Slancio appena tirato: ${unit.slancio}`,
       `Impeto attuale: ${unit.impeto}`,
-      `Slancio max dal tiro (${effectiveDice}d6+${Math.max(0, flat - imp)}): ${slancioMaxThisTurn}`,
-      `Headroom slancio: ${maxRoll} − ${slancioMaxThisTurn} = ${headroomMin}`,
-      `Cap garantito trasferibile: ${cap}`,
+      `Headroom slancio: ${maxRoll} − ${unit.slancio} = ${headroom}`,
+      `Cap trasferibile: min(${unit.impeto}, ${headroom}) = ${cap}`,
       `(transfer 1:1 gratis, una volta a turno)`,
     ];
 
     if (cap === 0) {
-      // Niente transfer possibile: skip dialog e prosegui direttamente.
-      this.dispatch({ type: 'START_TURN', slancioDice: slancioDiceN, impetoToSlancio: 0 });
+      // Edge case: il reducer dovrebbe aver già evitato la fase, ma per sicurezza
+      // chiudiamo subito senza UI.
+      this.dispatch({ type: 'IMPETO_TRANSFER', amount: 0 });
       this.showActionMenu();
       return;
     }
@@ -1133,7 +1161,7 @@ export class BattleScene extends Phaser.Scene {
       max: cap,
       initial: cap, // default massimo: l'utente può sempre ridurre con −
       onConfirm: (m) => {
-        this.dispatch({ type: 'START_TURN', slancioDice: slancioDiceN, impetoToSlancio: m });
+        this.dispatch({ type: 'IMPETO_TRANSFER', amount: m });
         this.showActionMenu();
       },
     });
@@ -1262,15 +1290,27 @@ export class BattleScene extends Phaser.Scene {
       }
     }
 
-    // Ricarica arma (es. balestra)
+    // Ricarica arma (archi, balestra)
+    // Due path possibili (vedi reducer.doReload):
+    //  - reloadCostSlancio: costo fisso in slancio, niente prova abilità (path NEW
+    //    introdotto 2026-05-04 rev3, usato da archi e balestra)
+    //  - reload: prova abilità Forza vs difficoltà (path LEGACY, oggi nessun arma lo
+    //    usa esclusivamente — la balestra ha entrambi ma il NEW vince nel reducer)
     if (unit.weapon) {
       const w = getWeapon(unit.weapon);
-      if (w && w.range?.reload != null) {
-        const label = `Ricarica ${w.name} (diff ${w.range.reload}, Forza)`;
+      const r = w?.range;
+      const hasReload = r != null && (r.reload != null || r.reloadCostSlancio != null);
+      if (w && hasReload) {
+        const useNewPath = r!.reloadCostSlancio != null;
+        const label = useNewPath
+          ? `Ricarica ${w.name} (costa ${r!.reloadCostSlancio} slancio, hai ${unit.slancio})`
+          : `Ricarica ${w.name} (diff ${r!.reload}, Forza)`;
         let reason: string | null = null;
         if (unit.weaponLoaded) reason = 'arma già carica';
         else if (unit.actionTakenThisTurn) reason = 'azione già usata';
-        else if (unit.dadiAzione < 1) reason = 'no dadi';
+        else if (useNewPath && unit.slancio < r!.reloadCostSlancio!) {
+          reason = `slancio insufficiente (servono ${r!.reloadCostSlancio}, hai ${unit.slancio})`;
+        } else if (!useNewPath && unit.dadiAzione < 1) reason = 'no dadi';
         addItem(label, () => this.startReloadFlow(unit.id), reason);
       }
     }
@@ -1323,48 +1363,24 @@ export class BattleScene extends Phaser.Scene {
     this.startCurrentTurnFlow();
   }
 
-  /** Box scelta dadi per ricarica arma (tiro abilità Forza vs difficoltà arma.reload) */
+  /**
+   * Avvia la ricarica dell'arma (path costo-slancio: archi e balestra).
+   * Niente popup di scelta — costo fisso, auto-dispatch. La conferma è il click
+   * sul bottone del menu azioni, che già mostra "costa N slancio, hai Y".
+   *
+   * NB: il reducer (`doReload`) ha ancora il path LEGACY per `weapon.range.reload`
+   * (prova abilità Forza vs difficoltà), ma nessun'arma attuale lo usa esclusivamente
+   * (la balestra ha sia `reload` che `reloadCostSlancio` ma il path costo-slancio
+   * vince). Se in futuro si reintroduce un'arma con prova abilità pura, va aggiunto
+   * un branch UI qui.
+   */
   private startReloadFlow(unitId: UnitId): void {
     const unit = this.state.units[unitId];
     if (!unit || !unit.weapon) return;
     const weapon = getWeapon(unit.weapon);
-    if (!weapon || weapon.range?.reload == null) return;
-
-    const ctx = {
-      azione: 'ricaricare' as const,
-      stat: 'forza' as const,
-      classeOggetto: weapon.category,
-      oggettoSpecifico: weapon.id,
-    };
-    const maxN = Math.min(unit.dadiAzione, 2 + countMaxDiceExtra(unit.skills, ctx));
-    const minN = Math.min(1, maxN);
-    const choices: number[] = [];
-    for (let i = minN; i <= maxN; i++) choices.push(i);
-
-    const flat = countFlatBonuses(unit.skills, ctx);
-    const forced = countForcedExtraDice(unit.skills, ctx);
-    const imp = getImpedimentTotal(unit);
-    const info: string[] = [
-      `Arma: ${weapon.name} (scarica)`,
-      `Stat: Forza · Difficoltà: ${weapon.range.reload}`,
-      `Tiro: 1-${maxN} d6 + 2 fissi`,
-    ];
-    if (forced > 0) info.push(`+${forced} dado/i forzati (skill)`);
-    if (flat > 0) info.push(`+${flat} al tiro (skill)`);
-    if (imp > 0) info.push(`− ${imp} impedimento`);
-    info.push(`Successo se totale ≥ ${weapon.range.reload}`);
-    info.push(`Fallimento: nessuna penalità, ritenta al prossimo turno`);
-
-    this.diceUI.show({
-      title: `${unit.name} — Ricarica ${weapon.name}`,
-      subtitle: `Scegli i dadi (${minN}..${maxN})`,
-      infoLines: info,
-      choices,
-      onChoose: (n) => {
-        this.dispatch({ type: 'RELOAD', unitId: unit.id, diceN: n });
-        this.showActionMenu();
-      },
-    });
+    if (!weapon?.range?.reloadCostSlancio) return;
+    this.dispatch({ type: 'RELOAD', unitId: unit.id, diceN: 0 });
+    this.showActionMenu();
   }
 
   /** Modalità movimento: highlight raggiungibili, click per selezionare destinazione */
@@ -1525,8 +1541,39 @@ export class BattleScene extends Phaser.Scene {
     if (flat > 0) info.push(`+${flat} al tiro (skill)`);
     if (imp > 0) info.push(`− ${imp} impedimento`);
     if (carica > 0) info.push(`+${carica} bonus carica`);
+
+    // RANGED: aggiungo i numeri concreti di tutti i termini specifici ranged
+    // (formula da composeRangedAttackRoll in core/ranged.ts:130)
     if (isRanged) {
-      info.push(`(Ranged: bonus visibilità + malus distanza/slancio target applicati al tiro)`);
+      const los = computeLoS(attacker, target, this.state.units);
+      const N = weapon.range?.rangedDivisor ?? 3;
+      const distMalus = Math.floor(los.distance / N);
+      const targetSlancio = target.slancio;
+      const moveMalus = attacker.hexMovedThisTurn ?? 0;
+      let shieldMalus = 0;
+      if (target.offhand) {
+        const sh = getShield(target.offhand);
+        if (sh) shieldMalus = sh.parry.fixed * (target.defensiveStance ? 2 : 1);
+      }
+      let armorRD = 0;
+      if (target.armor) {
+        const arm = getArmor(target.armor);
+        if (arm) armorRD = arm.damageReduction;
+      }
+      info.push('— Modificatori ranged —');
+      info.push(`+ ${los.visibility} visibilità (LoS 0-7)`);
+      if (distMalus > 0) info.push(`− ${distMalus} distanza (⌊${los.distance}/${N}⌋, N_arma=${N})`);
+      if (targetSlancio > 0) info.push(`− ${targetSlancio} slancio target`);
+      if (shieldMalus > 0) {
+        const sh = getShield(target.offhand!);
+        const stanceTag = target.defensiveStance ? ' ×2 difensiva' : '';
+        info.push(`− ${shieldMalus} scudo passivo target (${sh!.name}${stanceTag})`);
+      }
+      if (armorRD > 0) {
+        const arm = getArmor(target.armor!);
+        info.push(`− ${armorRD} RD armatura target (${arm!.name})`);
+      }
+      if (moveMalus > 0) info.push(`− ${moveMalus} hex mossi questo turno (kite penalty)`);
     }
 
     this.diceUI.show({
@@ -1544,12 +1591,13 @@ export class BattleScene extends Phaser.Scene {
         // Mischia: difensore decide. Se è AI, scegli auto e risolvi.
         const target2 = this.state.units[targetId];
         if (target2 && this.controlMode[target2.faction] === 'ai') {
-          const isHard = this.aiLevel[target2.faction] === 'hard';
+          const tlv = this.aiLevel[target2.faction];
+          const isHard = tlv === 'hard' || tlv === 'hard-lite' || tlv === 'expert';
           let defType: 'parry' | 'dodge' | 'none';
           let parryWith: 'weapon' | 'offhand' | undefined;
           let defDice: number;
           if (isHard) {
-            const e = aiDecideHard(this.state, targetId);
+            const e = aiDecideHard(this.state, targetId, tlv);
             if (e.type === 'CHOOSE_DEFENSE') {
               defType = e.defenseType;
               parryWith = e.parryWith;

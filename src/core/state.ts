@@ -12,6 +12,7 @@ import { createRng } from '@utils/rng';
 /** Fase corrente del flusso di gioco */
 export type GamePhase =
   | 'turn-start'
+  | 'awaiting-impeto-transfer' // D-044 step 2: roll già fatto, in attesa scelta transfer impeto→slancio
   | 'choosing-action'
   | 'declaring-attack'
   | 'awaiting-defense'
@@ -106,6 +107,19 @@ export interface GameState {
    * breakdown numerico + esito finale.
    * Resettato a undefined a START_TURN/START_ROUND.
    */
+  /**
+   * Risultato dell'ULTIMO tiro slancio fatto da START_TURN (path roll-then-transfer).
+   * Esposto per UI animazione: i dadi reali vengono mostrati nella mini-animazione
+   * prima dello slider transfer. Resettato a undefined quando la fase torna a
+   * 'choosing-action'/'turn-start'/altre.
+   */
+  lastSlancioRoll?: {
+    unitId: UnitId;
+    dice: number[];
+    /** Slancio finale post-roll (tiro variabile + flat skill + BASE_PG_FIXED, floored 0). */
+    total: number;
+  };
+
   lastResolution?: {
     attackerName: string;
     attackerDice: number[];

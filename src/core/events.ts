@@ -23,9 +23,26 @@ export interface EventStartTurn {
   slancioDice: number;
   /**
    * D-044: punti impeto trasferiti a slancio subito dopo il tiro (1:1, gratuita).
-   * Default 0. Floor 0 (no impeto negativo per scelta), cap = max tiro slancio possibile.
+   * Atomico — se omesso = 0. Path usato da AI e test golden (un solo dispatch).
    */
   impetoToSlancio?: number;
+  /**
+   * Se true, la fase finale dopo il tiro NON è 'choosing-action' ma
+   * 'awaiting-impeto-transfer' (sempre che l'unità abbia impeto > 0 e headroom > 0).
+   * In questo caso `impetoToSlancio` è ignorato e va richiesto via `IMPETO_TRANSFER`
+   * vedendo il tiro VERO. Path usato dal flusso umano (UI roll-then-slider).
+   */
+  deferTransfer?: boolean;
+}
+
+/**
+ * D-044 step 2: applica il transfer impeto→slancio scelto dopo aver visto il
+ * tiro vero. Valido solo nella fase 'awaiting-impeto-transfer'. Cap finale =
+ * `min(amount, unit.impeto, getMaxSlancioRoll - unit.slancio)`.
+ */
+export interface EventImpetoTransfer {
+  type: 'IMPETO_TRANSFER';
+  amount: number;
 }
 
 /** Movimento unità (deve essere il turno della unit) */
@@ -122,6 +139,7 @@ export interface EventChooseCarica {
 export type GameEvent =
   | EventStartRound
   | EventStartTurn
+  | EventImpetoTransfer
   | EventMove
   | EventDeclareAttack
   | EventChooseAttackerDice

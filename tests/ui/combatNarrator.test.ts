@@ -106,6 +106,303 @@ describe('combatNarrator', () => {
   });
 
   // ===========================================================================
+  // B4-B7: condizioni di selezione legate a residual / dadi tirati
+  // Helper per costruire stati artificiali con lastResolution iniettato.
+  // ===========================================================================
+
+  /**
+   * Costruisce coppia (prev, curr) per testare narrateResolve.
+   * IMPORTANTE: il narrator legge `prev.pendingAction` (non curr) — quindi la
+   * pendingAction va settata in prev. lastResolution invece va in curr.
+   */
+  function withResolution(base: ReturnType<typeof setup>, lr: NonNullable<ReturnType<typeof setup>['lastResolution']>, pendingAction?: any) {
+    const prev: any = { ...base, pendingAction: pendingAction ?? base.pendingAction };
+    const curr: any = { ...prev, lastResolution: lr };
+    return { prev, curr };
+  }
+  function makeLR(overrides: Partial<NonNullable<ReturnType<typeof setup>['lastResolution']>>): NonNullable<ReturnType<typeof setup>['lastResolution']> {
+    return {
+      attackerName: 'A', attackerDice: [3, 4], attackerVariable: 7, attackerFixed: 2, attackerTotal: 9,
+      defenderName: 'B', defenderDice: [], defenderFixed: 0, defenderTotal: 0,
+      isRanged: false, defenseType: 'none',
+      residual: 9, hit: true, rawDamage: 9, effectiveDamage: 9,
+      ...overrides,
+    };
+  }
+  const PA_MELEE_SPADA = { attackerId: 'A', targetId: 'B', weaponId: 'spada', attackModeIdx: 0, isRanged: false } as any;
+  const PA_RANGED_ARCO = { attackerId: 'A', targetId: 'B', weaponId: 'arco_lungo', attackModeIdx: 0, isRanged: true } as any;
+
+  it('B4: schivata stretta (residual=-1) usa pool NARROW', () => {
+    const { prev, curr } = withResolution(setup(), makeLR({
+      defenseType: 'dodge', residual: -1, hit: false, rawDamage: 0, effectiveDamage: 0,
+    }), PA_MELEE_SPADA);
+    const line = narrate({ prev, curr, event: { type: 'RESOLVE_COMBAT' } });
+    expect(line).not.toBeNull();
+    expect(line!.text).toMatch(/soffio|capello|ultimo|dito|all'ultimo/);
+    // eslint-disable-next-line no-console
+    console.log(`  [dodge-narrow] ${line!.text}`);
+  });
+
+  it('B4: schivata larga (residual=-12) usa pool WIDE', () => {
+    const { prev, curr } = withResolution(setup(), makeLR({
+      defenseType: 'dodge', residual: -12, hit: false, rawDamage: 0, effectiveDamage: 0,
+    }), PA_MELEE_SPADA);
+    const line = narrate({ prev, curr, event: { type: 'RESOLVE_COMBAT' } });
+    expect(line).not.toBeNull();
+    expect(line!.text).toMatch(/calma|lontano|basta|guarda|sala|esercizio|cede prima|neanche tanto|fuori bersaglio/);
+    // eslint-disable-next-line no-console
+    console.log(`  [dodge-wide] ${line!.text}`);
+  });
+
+  it('B4: HIT stretto in RANGED (residual=2) cita "passa per un dito/capello"', () => {
+    // HIT_NARROW/WIDE sono attivi solo per ranged hit (margine reale rispetto a difese
+    // passive). In mischia con difesa attiva il margine è implicito nei pool PARTIAL.
+    const { prev, curr } = withResolution(setup(), makeLR({
+      isRanged: true, defenseType: 'none', residual: 2, hit: true, rawDamage: 5, effectiveDamage: 5,
+    }), PA_RANGED_ARCO);
+    const line = narrate({ prev, curr, event: { type: 'RESOLVE_COMBAT' } });
+    expect(line).not.toBeNull();
+    expect(line!.text).toMatch(/per un dito|per un capello|cede di un soffio|cede appena|trova il varco/);
+    // eslint-disable-next-line no-console
+    console.log(`  [hit-narrow-ranged] ${line!.text}`);
+  });
+
+  it('B4: HIT netto in RANGED (residual=12) cita pool WIDE', () => {
+    const { prev, curr } = withResolution(setup(), makeLR({
+      isRanged: true, defenseType: 'none', residual: 12, hit: true, rawDamage: 8, effectiveDamage: 8,
+    }), PA_RANGED_ARCO);
+    const line = narrate({ prev, curr, event: { type: 'RESOLVE_COMBAT' } });
+    expect(line).not.toBeNull();
+    expect(line!.text).toMatch(/non basta|di netto|come carta|nessuna difesa/);
+    // eslint-disable-next-line no-console
+    console.log(`  [hit-wide-ranged] ${line!.text}`);
+  });
+
+  it('B5: tutti 6 sui dadi attaccante = marker LUCKY', () => {
+    const { prev, curr } = withResolution(setup(), makeLR({
+      attackerDice: [6, 6], attackerVariable: 12, attackerTotal: 14,
+      defenseType: 'none', residual: 14, hit: true, rawDamage: 10, effectiveDamage: 10,
+    }), PA_MELEE_SPADA);
+    const line = narrate({ prev, curr, event: { type: 'RESOLVE_COMBAT' } });
+    expect(line).not.toBeNull();
+    expect(line!.text).toMatch(/cantano|grazia|si scrive|guidato/);
+    // eslint-disable-next-line no-console
+    console.log(`  [lucky-atk] ${line!.text}`);
+  });
+
+  it('B6: ranged miss con tutti 1 sui dadi = DOOMED + tiro corto', () => {
+    const { prev, curr } = withResolution(setup(), makeLR({
+      isRanged: true, attackerDice: [1, 1], attackerVariable: 2, attackerTotal: 4,
+      hit: false, rawDamage: 0, effectiveDamage: 0,
+    }), PA_RANGED_ARCO);
+    const line = narrate({ prev, curr, event: { type: 'RESOLVE_COMBAT' } });
+    expect(line).not.toBeNull();
+    expect(line!.text).toMatch(/tradisce|inciampa|sbaglia|cadere/);
+    // eslint-disable-next-line no-console
+    console.log(`  [doomed-ranged] ${line!.text}`);
+  });
+
+  it('B6: ranged miss con tirata buona ma neutralizzato = DEFENDED', () => {
+    // attackerVariable=11 (alta) ma attackerTotal=3 (crollato dai malus distanza/scudo/RD)
+    const { prev, curr } = withResolution(setup(), makeLR({
+      isRanged: true, attackerDice: [5, 6], attackerVariable: 11, attackerTotal: 3,
+      hit: false, rawDamage: 0, effectiveDamage: 0,
+    }), PA_RANGED_ARCO);
+    const line = narrate({ prev, curr, event: { type: 'RESOLVE_COMBAT' } });
+    expect(line).not.toBeNull();
+    expect(line!.text).toMatch(/copre|aspettava|fuori|non lascia|non si lascia/);
+    // eslint-disable-next-line no-console
+    console.log(`  [ranged-defended] ${line!.text}`);
+  });
+
+  it('B6: ranged miss con tirata buona ma totale ≤ 0 = FAR (annullato dalla distanza)', () => {
+    const { prev, curr } = withResolution(setup(), makeLR({
+      isRanged: true, attackerDice: [5, 6], attackerVariable: 11, attackerTotal: -2,
+      hit: false, rawDamage: 0, effectiveDamage: 0,
+    }), PA_RANGED_ARCO);
+    const line = narrate({ prev, curr, event: { type: 'RESOLVE_COMBAT' } });
+    expect(line).not.toBeNull();
+    expect(line!.text).toMatch(/spossata|distanza|esaurisce|in volo|senza forza/);
+    // eslint-disable-next-line no-console
+    console.log(`  [ranged-far] ${line!.text}`);
+  });
+
+  it('B7: armor absorb pesante (residual ≥ 10, effective=0) usa ARMOR_ABSORB_HEAVY', () => {
+    const { prev, curr } = withResolution(setup(), makeLR({
+      defenseType: 'none', residual: 12, hit: true, rawDamage: 12, effectiveDamage: 0,
+    }), PA_MELEE_SPADA);
+    const line = narrate({ prev, curr, event: { type: 'RESOLVE_COMBAT' } });
+    expect(line).not.toBeNull();
+    expect(line!.text).toMatch(/miracolo|cavallo|salva|avrebbe steso|tiene a fatica/);
+    // eslint-disable-next-line no-console
+    console.log(`  [armor-heavy] ${line!.text}`);
+  });
+
+  it('C: TIE_PERFECT su schivata (residual=0) usa pool dedicato', () => {
+    const { prev, curr } = withResolution(setup(), makeLR({
+      defenseType: 'dodge', residual: 0, hit: false, rawDamage: 0, effectiveDamage: 0,
+    }), PA_MELEE_SPADA);
+    const line = narrate({ prev, curr, event: { type: 'RESOLVE_COMBAT' } });
+    expect(line).not.toBeNull();
+    expect(line!.text).toMatch(/esattamente|si annullano|prende le misure/);
+    // eslint-disable-next-line no-console
+    console.log(`  [tie-perfect-dodge] ${line!.text}`);
+  });
+
+  it('C: TIE_PERFECT su parata (residual=0)', () => {
+    const { prev, curr } = withResolution(setup(), makeLR({
+      defenseType: 'parry', residual: 0, hit: false, rawDamage: 0, effectiveDamage: 0,
+    }), PA_MELEE_SPADA);
+    const line = narrate({ prev, curr, event: { type: 'RESOLVE_COMBAT' } });
+    expect(line).not.toBeNull();
+    expect(line!.text).toMatch(/ferro contro ferro|lama esatta|equilibrio/);
+    // eslint-disable-next-line no-console
+    console.log(`  [tie-perfect-parry] ${line!.text}`);
+  });
+
+  it('C: FIRST_BLOOD prepend al primo colpo che ferisce', () => {
+    // Setup base (tutte le unit a hp=hpMax) → curr con B che ha perso 5 HP
+    const base = setup();
+    const { prev, curr } = withResolution(base, makeLR({
+      defenseType: 'none', residual: 5, hit: true, rawDamage: 5, effectiveDamage: 5,
+    }), PA_MELEE_SPADA);
+    // Forza il calo HP nel curr
+    const tgt = curr.units['B'];
+    curr.units = { ...curr.units, B: { ...tgt, hp: tgt.hpMax - 5 } };
+    const line = narrate({ prev, curr, event: { type: 'RESOLVE_COMBAT' } });
+    expect(line).not.toBeNull();
+    expect(line!.text).toMatch(/primo sangue|prima ferita|primo segno|si apre col sangue/i);
+    // eslint-disable-next-line no-console
+    console.log(`  [first-blood] ${line!.text}`);
+  });
+
+  it('C: HP_CRITICAL appende quando il difensore scende sotto 1/4 HP', () => {
+    // prev: B ha 10/20 HP (sopra soglia 5). curr: B ha 4/20 HP (sotto soglia, vivo).
+    const base = setup();
+    const prevB = { ...base.units['B'], hp: 10 };
+    const baseWithDamagedB: any = { ...base, units: { ...base.units, B: prevB } };
+    const { prev, curr } = withResolution(baseWithDamagedB, makeLR({
+      defenseType: 'none', residual: 6, hit: true, rawDamage: 6, effectiveDamage: 6,
+    }), PA_MELEE_SPADA);
+    // curr: B scende a 4 HP (sotto 5 = 20/4)
+    curr.units = { ...curr.units, B: { ...prevB, hp: 4 } };
+    const line = narrate({ prev, curr, event: { type: 'RESOLVE_COMBAT' } });
+    expect(line).not.toBeNull();
+    expect(line!.text).toMatch(/barcolla|ginocchia|fiato|forze cedono|sfuggire|gambe/i);
+    // eslint-disable-next-line no-console
+    console.log(`  [hp-critical] ${line!.text}`);
+  });
+
+  it('C: FINISHING_BLOW prepend quando il colpo fatale colpisce un nemico già a ≤ 1/4 HP', () => {
+    // prev: B ha 3/20 HP (sotto soglia 5). curr: B ha 0 HP, alive=false.
+    const base = setup();
+    const prevB = { ...base.units['B'], hp: 3 };
+    const baseDamagedB: any = { ...base, units: { ...base.units, B: prevB } };
+    const { prev, curr } = withResolution(baseDamagedB, makeLR({
+      defenseType: 'none', residual: 5, hit: true, rawDamage: 3, effectiveDamage: 3,
+    }), PA_MELEE_SPADA);
+    curr.units = { ...curr.units, B: { ...prevB, hp: 0, alive: false } };
+    const line = narrate({ prev, curr, event: { type: 'RESOLVE_COMBAT' } });
+    expect(line).not.toBeNull();
+    expect(line!.tone).toBe('death');
+    // L'opening deve essere il FINISHING_BLOW invece del template categoria
+    expect(line!.text).toMatch(/chiude il duello|colpo finale|colpo che decide|che chiude tutto|sente il duello finire/i);
+    // eslint-disable-next-line no-console
+    console.log(`  [finishing-blow] ${line!.text}`);
+  });
+
+  it('C: magnitude HP-relativa bumpa di 2 livelli quando dmg ≥ 75% HP rimasti', () => {
+    // prev: B ha 5 HP. dmg=4 → assoluto 'wound', ratio 0.8 → bumpato a 'savage'
+    const base = setup();
+    const prevB = { ...base.units['B'], hp: 5 };
+    const baseDamagedB: any = { ...base, units: { ...base.units, B: prevB } };
+    const { prev, curr } = withResolution(baseDamagedB, makeLR({
+      isRanged: true, defenseType: 'none', residual: 4, hit: true, rawDamage: 4, effectiveDamage: 4,
+    }), PA_RANGED_ARCO);
+    curr.units = { ...curr.units, B: { ...prevB, hp: 1 } };
+    const line = narrate({ prev, curr, event: { type: 'RESOLVE_COMBAT' } });
+    expect(line).not.toBeNull();
+    // Pool 'savage' di archi: "spegne tutto", "maestro d'arco", "trapassa la maglia, esce dietro", "decide tutto"
+    expect(line!.text).toMatch(/spegne tutto|maestro|esce dietro|decide tutto/i);
+    // eslint-disable-next-line no-console
+    console.log(`  [mag-relative-bump] ${line!.text}`);
+  });
+
+  it('C: markers popolati per first-blood/hp-critical/finishing-blow/lucky/doomed', () => {
+    const base = setup();
+    // Test 1: first-blood marker
+    const baseFresh: any = base;
+    {
+      const { prev, curr } = withResolution(baseFresh, makeLR({
+        defenseType: 'none', residual: 5, hit: true, rawDamage: 5, effectiveDamage: 5,
+      }), PA_MELEE_SPADA);
+      curr.units = { ...curr.units, B: { ...curr.units['B'], hp: curr.units['B'].hpMax - 5 } };
+      const line = narrate({ prev, curr, event: { type: 'RESOLVE_COMBAT' } });
+      expect(line!.markers).toContain('first-blood');
+    }
+    // Test 2: hp-critical marker
+    {
+      const prevB = { ...base.units['B'], hp: 10 };
+      const baseDamaged: any = { ...base, units: { ...base.units, B: prevB } };
+      const { prev, curr } = withResolution(baseDamaged, makeLR({
+        defenseType: 'none', residual: 6, hit: true, rawDamage: 6, effectiveDamage: 6,
+      }), PA_MELEE_SPADA);
+      curr.units = { ...curr.units, B: { ...prevB, hp: 4 } };
+      const line = narrate({ prev, curr, event: { type: 'RESOLVE_COMBAT' } });
+      expect(line!.markers).toContain('hp-critical');
+    }
+    // Test 3: finishing-blow marker
+    {
+      const prevB = { ...base.units['B'], hp: 3 };
+      const baseDamaged: any = { ...base, units: { ...base.units, B: prevB } };
+      const { prev, curr } = withResolution(baseDamaged, makeLR({
+        defenseType: 'none', residual: 5, hit: true, rawDamage: 3, effectiveDamage: 3,
+      }), PA_MELEE_SPADA);
+      curr.units = { ...curr.units, B: { ...prevB, hp: 0, alive: false } };
+      const line = narrate({ prev, curr, event: { type: 'RESOLVE_COMBAT' } });
+      expect(line!.markers).toContain('finishing-blow');
+    }
+    // Test 4: lucky marker
+    {
+      const { prev, curr } = withResolution(base, makeLR({
+        attackerDice: [6, 6], attackerVariable: 12, attackerTotal: 14,
+        defenseType: 'none', residual: 14, hit: true, rawDamage: 10, effectiveDamage: 10,
+      }), PA_MELEE_SPADA);
+      const line = narrate({ prev, curr, event: { type: 'RESOLVE_COMBAT' } });
+      expect(line!.markers).toContain('lucky');
+    }
+    // Test 5: doomed marker (ranged miss tutti 1)
+    {
+      const { prev, curr } = withResolution(base, makeLR({
+        isRanged: true, attackerDice: [1, 1], attackerVariable: 2, attackerTotal: 4,
+        hit: false, rawDamage: 0, effectiveDamage: 0,
+      }), PA_RANGED_ARCO);
+      const line = narrate({ prev, curr, event: { type: 'RESOLVE_COMBAT' } });
+      expect(line!.markers).toContain('doomed');
+    }
+  });
+
+  it('A1: ZoC narrato solo se difensore vince l\'asta (moveInProgress=undefined post-bid)', () => {
+    const prev = setup();
+    const prevWithMip: any = {
+      ...prev,
+      phase: 'awaiting-defender-bid',
+      moveInProgress: { unitId: 'A', defenderId: 'B', path: [], currentIdx: 0, attackerBid: 1 },
+    };
+    const currAtkLoses: any = { ...prevWithMip, moveInProgress: undefined, phase: 'choosing-action' };
+    const line = narrate({ prev: prevWithMip, curr: currAtkLoses, event: { type: 'BID_MOVEMENT', amount: 2 } });
+    expect(line).not.toBeNull();
+    expect(line!.text).toMatch(/zona|controlla|tiene la linea/);
+    // eslint-disable-next-line no-console
+    console.log(`  [zoc-blocked] ${line!.text}`);
+
+    // Caso atk vince: moveInProgress ancora definito → silenzio (no narrazione)
+    const currAtkWins: any = { ...prevWithMip, phase: 'choosing-action' };
+    const lineWin = narrate({ prev: prevWithMip, curr: currAtkWins, event: { type: 'BID_MOVEMENT', amount: 0 } });
+    expect(lineWin).toBeNull();
+  });
+
+  // ===========================================================================
   // Dump cronaca completa: arciere vs tank — verifica tono "vivo"
   // ===========================================================================
   it('CRONACA — dump partita completa arciere vs tank', async () => {

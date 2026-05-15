@@ -180,6 +180,18 @@ class AudioManager {
     this.tone({ freq: 60, duration: 0.5, type: 'sawtooth', volume: 0.3, decay: 0.1 });
     this.tone({ freq: 90, duration: 0.4, type: 'square', volume: 0.2, delay: 0.05, decay: 0.1 });
   }
+
+  /** First blood: stinger ascendente breve, sospeso (do → sol acuto). Marker drammatico. */
+  firstBlood(): void {
+    this.tone({ freq: 523, duration: 0.10, type: 'triangle', volume: 0.25 }); // do
+    this.tone({ freq: 784, duration: 0.18, type: 'triangle', volume: 0.30, delay: 0.10 }); // sol5
+  }
+
+  /** HP critico: tono sospeso, vibrato discendente. Senso di pericolo imminente. */
+  hpCritical(): void {
+    this.tone({ freq: 220, duration: 0.16, type: 'sawtooth', volume: 0.22, decay: 0.08 });
+    this.tone({ freq: 185, duration: 0.20, type: 'sawtooth', volume: 0.18, delay: 0.10, decay: 0.10 });
+  }
 }
 
 // Singleton

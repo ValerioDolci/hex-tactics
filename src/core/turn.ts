@@ -62,11 +62,36 @@ export function getMaxSlancioRoll(unit: Unit): number {
  * Floor: impeto può andare anche oltre impetoMax durante la partita
  *        (lo slancio si accumula come impeto buff). Niente cap upper di default.
  */
+/**
+ * Variante che ritorna anche i dadi rolled per lo slancio (utile per UI:
+ * animazione visuale del tiro). Default = `applyTurnStart` scarta i dadi.
+ */
+export function applyTurnStartWithRoll(
+  unit: Unit,
+  slancioDiceN: number,
+  rng: Rng,
+  impetoToSlancio: number = 0,
+): { unit: Unit; slancioDice: number[] } {
+  let rolledDice: number[] = [];
+  const result = applyTurnStartImpl(unit, slancioDiceN, rng, impetoToSlancio, (d) => { rolledDice = d; });
+  return { unit: result, slancioDice: rolledDice };
+}
+
 export function applyTurnStart(
   unit: Unit,
   slancioDiceN: number,
   rng: Rng,
   impetoToSlancio: number = 0,
+): Unit {
+  return applyTurnStartImpl(unit, slancioDiceN, rng, impetoToSlancio);
+}
+
+function applyTurnStartImpl(
+  unit: Unit,
+  slancioDiceN: number,
+  rng: Rng,
+  impetoToSlancio: number = 0,
+  onDiceRolled?: (dice: number[]) => void,
 ): Unit {
   // 1. Recupero dadi.
   //    Regola: al PRIMO turno della battaglia (turnsPlayed===0) il PG parte col pool
@@ -97,6 +122,8 @@ export function applyTurnStart(
 
   if (actualDiceN > 0) {
     const slancioRoll = makeRoll(rng, actualDiceN, BASE_PG_FIXED);
+    // Espone i dadi rolled per UI animazione (callback opzionale).
+    if (onDiceRolled) onDiceRolled([...slancioRoll.variable]);
     // Bonus skill (+1 al tiro)
     slancioRoll.fixed += countFlatBonuses(unit.skills, ctx);
     // V2: imp alla VARIABILE (non alla fissa). Slancio loss da residuo neg.
@@ -105,6 +132,7 @@ export function applyTurnStart(
   } else {
     // 0 dadi: niente tiro, slancio resta 0
     newSlancio = 0;
+    if (onDiceRolled) onDiceRolled([]);
   }
 
   // Slancio non scende mai sotto 0 (eccesso si sottrae a impeto)
@@ -189,6 +217,28 @@ export function applyInitialSlancio(unit: Unit, rng: Rng): Unit {
     }
   }
   return { ...unit, slancio: newSlancio, impeto: impetoSetup, impetoMax: impetoSetup, weaponLoaded };
+}
+
+/**
+ * D-044 step 2 standalone: applica un transfer impeto→slancio già conoscendo
+ * lo slancio rollato (chiamato dal reducer dopo la fase 'awaiting-impeto-transfer').
+ *
+ * Cap finale = min(amount, unit.impeto, getMaxSlancioRoll - unit.slancio).
+ * Floor 0. Restituisce una nuova Unit (immutabile).
+ */
+export function applyImpetoTransfer(unit: Unit, amount: number): Unit {
+  if (amount <= 0) return unit;
+  const maxRoll = getMaxSlancioRoll(unit);
+  const headroom = Math.max(0, maxRoll - unit.slancio);
+  const transferable = Math.max(0, Math.min(amount, unit.impeto, headroom));
+  if (transferable === 0) return unit;
+  // Cap dinamico impeto = HP attuali + impeto iniziale (vedi applyTurnStart, in pratica
+  // qui stiamo solo spostando: l'impeto cala, lo slancio sale, niente clamp aggiuntivo).
+  return {
+    ...unit,
+    impeto: unit.impeto - transferable,
+    slancio: unit.slancio + transferable,
+  };
 }
 
 /** Applica una penalty di slancio (es. dopo schivata fallita avversaria) con propagazione a impeto se < 0 */
