@@ -38,12 +38,11 @@ export class SkirmishSetupScene extends Phaser.Scene {
   private teamB: FactionTeam = { faction: 'B', budget: DEFAULT_BUDGET, units: [] };
   private modeA: 'human' | 'ai' = 'human';
   private modeB: 'human' | 'ai' = 'ai';
-  // 2026-05-15 sera (Sprint 3 Phase 3.0): default Easy per entrambe le faction
-  // skirmish. Le AI distillate (hard-lite/hard) sono addestrate per 1v1 e in skirmish
-  // perdono 73-97% vs heuristic Easy. Lasciate selezionabili per playtest ma NON
-  // default. Sprint 3 produrrà una skirmish-AI dedicata che le sostituirà.
-  private aiLevelA: 'easy' | 'hard-lite' | 'hard' = 'easy';
-  private aiLevelB: 'easy' | 'hard-lite' | 'hard' = 'easy';
+  // 2026-05-15 sera (Sprint 3 Phase 3.D): default 'skirmish' (nuovo MLP MAPPO)
+  // che ha 82-90% WR vs basic_ai in 2v2-4v4. Hard/Hard-lite restano selezionabili
+  // ma sono 1v1-only (perdono 73-97% in skirmish).
+  private aiLevelA: 'easy' | 'hard-lite' | 'hard' | 'skirmish' = 'easy';
+  private aiLevelB: 'easy' | 'hard-lite' | 'hard' | 'skirmish' = 'skirmish';
   private vellumHandle?: ReturnType<typeof paintVellum>;
   /** Rendering tracking per re-render su click */
   private root!: Phaser.GameObjects.Container;
@@ -177,11 +176,12 @@ export class SkirmishSetupScene extends Phaser.Scene {
     const mode = isFactionA ? this.modeA : this.modeB;
     const aiLevel = isFactionA ? this.aiLevelA : this.aiLevelB;
     // 2026-05-15: hard/hard-lite sono addestrati per 1v1 → in skirmish perdono
-    // 73-97% vs heuristic Easy. Etichette esplicite per non ingannare.
-    const aiLabelMap: Record<'easy' | 'hard-lite' | 'hard', string> = {
-      'easy': 'easy (consigliato)',
+    // 73-97% vs heuristic. Skirmish (MAPPO Sprint 3) è il default consigliato.
+    const aiLabelMap: Record<'easy' | 'hard-lite' | 'hard' | 'skirmish', string> = {
+      'easy': 'easy',
       'hard-lite': 'hard-lite ⚠ 1v1-only',
       'hard': 'hard (CFR) ⚠ 1v1-only',
+      'skirmish': '⚔ skirmish (MAPPO) — consigliato',
     };
     const modeLabel = mode === 'human' ? 'Umano' : `AI ${aiLabelMap[aiLevel]}`;
     const modeBtn = makeCodexButton({
@@ -195,11 +195,14 @@ export class SkirmishSetupScene extends Phaser.Scene {
       fontKind: 'body',
       fontSize: 13,
       onClick: () => {
-        // Toggle: human → ai easy → ai hard-lite → ai hard → human
+        // Toggle: human → ai easy → ai skirmish → ai hard-lite → ai hard → human
         if (mode === 'human') {
           if (isFactionA) { this.modeA = 'ai'; this.aiLevelA = 'easy'; }
           else { this.modeB = 'ai'; this.aiLevelB = 'easy'; }
         } else if (aiLevel === 'easy') {
+          if (isFactionA) this.aiLevelA = 'skirmish';
+          else this.aiLevelB = 'skirmish';
+        } else if (aiLevel === 'skirmish') {
           if (isFactionA) this.aiLevelA = 'hard-lite';
           else this.aiLevelB = 'hard-lite';
         } else if (aiLevel === 'hard-lite') {

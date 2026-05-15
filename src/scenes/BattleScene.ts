@@ -48,13 +48,17 @@ import {
 } from '@ai/basicAi';
 import { aiDecideStudentMlp as aiDecideHardFull } from '@ai/studentMlpAi';
 import { aiDecideStudentMlpLite } from '@ai/studentMlpAiLite';
+import { aiDecideStudentMlpSkirmish } from '@ai/studentMlpAiSkirmish';
 
 /**
  * Dispatch helper: ritorna l'AI MLP appropriata in base al livello.
- * - 'hard-lite' → variant B (52K params, leggero per skirmish)
- * - 'hard' o 'expert' → variant Full (197K params, default storico)
+ * - 'skirmish' → MLP Skirmish (Sprint 3, distillato MAPPO, 17K params).
+ *   Migliore per skirmish NvN (82-90% WR vs basic_ai vs <13% degli altri MLP).
+ * - 'hard-lite' → variant B (52K params, distillato 1v1)
+ * - 'hard' o 'expert' → variant Full (197K params, distillato 1v1)
  */
-function aiDecideHard(state: any, unitId: any, level?: 'hard-lite' | 'hard' | 'expert'): any {
+function aiDecideHard(state: any, unitId: any, level?: 'hard-lite' | 'hard' | 'skirmish' | 'expert'): any {
+  if (level === 'skirmish') return aiDecideStudentMlpSkirmish(state, unitId);
   if (level === 'hard-lite') return aiDecideStudentMlpLite(state, unitId);
   return aiDecideHardFull(state, unitId);
 }
@@ -100,11 +104,12 @@ export class BattleScene extends Phaser.Scene {
   private controlMode: Record<FactionId, 'human' | 'ai'> = { A: 'human', B: 'ai' };
   /** Livello AI per fazione.
    * - 'easy' = basicAi heuristic
-   * - 'hard-lite' = MLP Lite (B variant, 52K params, ~270KB)
-   * - 'hard' = MLP Full distillato (197K params, ~770KB)
-   * - 'expert' = Deep CFR multi-matchup distilled (ONNX, async). Sub-fasi usano DT come 'hard'.
+   * - 'hard-lite' = MLP Lite 1v1 (B variant, 52K params)
+   * - 'hard' = MLP Full 1v1 (197K params)
+   * - 'skirmish' = MLP Skirmish NvN (Sprint 3, distillato MAPPO, 17K params, 82-90% WR vs basic_ai)
+   * - 'expert' = Deep CFR ONNX (no singlefile)
    */
-  private aiLevel: Record<FactionId, 'easy' | 'hard-lite' | 'hard' | 'expert'> = { A: 'easy', B: 'easy' };
+  private aiLevel: Record<FactionId, 'easy' | 'hard-lite' | 'hard' | 'skirmish' | 'expert'> = { A: 'easy', B: 'easy' };
 
   // Camera state (replicato da M2)
   private keys!: {
@@ -844,7 +849,7 @@ export class BattleScene extends Phaser.Scene {
     // Se l'unità è AI: salta handoff e gioca automaticamente
     if (this.controlMode[unit.faction] === 'ai') {
       const lv = this.aiLevel[unit.faction];
-      const isHard = lv === 'hard' || lv === 'hard-lite';
+      const isHard = lv === 'hard' || lv === 'hard-lite' || lv === 'skirmish';
       let slancioN: number;
       let impetoToSlancio: number | undefined;
       if (isHard) {
@@ -901,7 +906,7 @@ export class BattleScene extends Phaser.Scene {
     // 'hard-lite' (MLP B variant, leggero) → 'easy' (heuristic).
     // Per 'expert': solo l'azione principale del turno usa ONNX; sub-fasi cadono su Full.
     const level = this.aiLevel[unit.faction];
-    const isHard = level === 'hard' || level === 'hard-lite' || level === 'expert';
+    const isHard = level === 'hard' || level === 'hard-lite' || level === 'skirmish' || level === 'expert';
     const isExpert = level === 'expert';
     const event = isExpert
       ? await aiDecideExpert(this.state, unit.id)
@@ -1008,7 +1013,7 @@ export class BattleScene extends Phaser.Scene {
       const target = this.state.units[targetId];
       if (this.controlMode[target.faction] === 'ai') {
         const targetLv = this.aiLevel[target.faction];
-        const targetHard = targetLv === 'hard' || targetLv === 'hard-lite' || targetLv === 'expert';
+        const targetHard = targetLv === 'hard' || targetLv === 'hard-lite' || targetLv === 'skirmish' || targetLv === 'expert';
         let defType: 'parry' | 'dodge' | 'none';
         let parryWith: 'weapon' | 'offhand' | undefined;
         let defDice: number;
@@ -1592,7 +1597,7 @@ export class BattleScene extends Phaser.Scene {
         const target2 = this.state.units[targetId];
         if (target2 && this.controlMode[target2.faction] === 'ai') {
           const tlv = this.aiLevel[target2.faction];
-          const isHard = tlv === 'hard' || tlv === 'hard-lite' || tlv === 'expert';
+          const isHard = tlv === 'hard' || tlv === 'hard-lite' || tlv === 'skirmish' || tlv === 'expert';
           let defType: 'parry' | 'dodge' | 'none';
           let parryWith: 'weapon' | 'offhand' | undefined;
           let defDice: number;

@@ -153,6 +153,77 @@ PRESETS: tuple[PresetSpec, ...] = (
             # Total 2000 ✓
         ),
     ),
+    # ─────── Sprint 3 (2026-05-15): preset aggiuntivi per varietà training MAPPO
+    # Portati dai TS presets.ts (linee 134-206) per coprire tutto il roster TS.
+    PresetSpec(
+        id="lanciere",
+        name="Lanciere",
+        description="Lancia 2m + scudo piccolo + armatura media. Reach 4 (zona controllo) + lancio 2 hex.",
+        weapon="lancia_2m",
+        offhand="scudo_piccolo",
+        armor="armatura_media",
+        thrown_inventory=("lancia_2m", "lancia_2m"),
+        backup_weapon="spada",
+        skills=(
+            PresetSkillSpec(modifier="-1impedimento", level=3, cost=700),
+            PresetSkillSpec(modifier="-1impedimento", level=3, classe_oggetto="armature", cost=350),
+            PresetSkillSpec(modifier="-1impedimento", level=3, classe_oggetto="scudi", cost=350),
+            PresetSkillSpec(modifier="+1tiro", level=2, azione="attaccare", classe_oggetto="lance", cost=450),
+            PresetSkillSpec(modifier="+1tiro", level=1, azione="slancio", abilita="agilità", cost=150),
+            # Total 2000 ✓
+        ),
+    ),
+    PresetSpec(
+        id="giavellottiere",
+        name="Giavellottiere",
+        description="Giavellotto + scudo piccolo + armor media + 3 giav throw + spada backup. Lancio 3 hex.",
+        weapon="giavellotto",
+        offhand="scudo_piccolo",
+        armor="armatura_media",
+        thrown_inventory=("giavellotto", "giavellotto", "giavellotto"),
+        backup_weapon="spada",
+        skills=(
+            PresetSkillSpec(modifier="-1impedimento", level=3, cost=700),
+            PresetSkillSpec(modifier="-1impedimento", level=3, classe_oggetto="armature", cost=350),
+            PresetSkillSpec(modifier="-1impedimento", level=3, classe_oggetto="scudi", cost=350),
+            PresetSkillSpec(modifier="+1tiro", level=2, azione="attaccare", classe_oggetto="giavellotti", cost=450),
+            PresetSkillSpec(modifier="+1tiro", level=1, azione="slancio", abilita="agilità", cost=150),
+            # Total 2000 ✓
+        ),
+    ),
+    PresetSpec(
+        id="ascia1h_lanciatore",
+        name="Ascia 1h lanciatore",
+        description="Ascia 1h + scudo piccolo + armor media + 2 ascie throw + spada backup. Lancio 1 hex.",
+        weapon="ascia_1h",
+        offhand="scudo_piccolo",
+        armor="armatura_media",
+        thrown_inventory=("ascia_1h", "ascia_1h"),
+        backup_weapon="spada",
+        skills=(
+            PresetSkillSpec(modifier="-1impedimento", level=3, cost=700),
+            PresetSkillSpec(modifier="-1impedimento", level=3, classe_oggetto="armature", cost=350),
+            PresetSkillSpec(modifier="+1tiro", level=2, azione="attaccare", classe_oggetto="asce", cost=450),
+            PresetSkillSpec(modifier="+1tiro", level=1, azione="slancio", abilita="agilità", cost=150),
+            PresetSkillSpec(modifier="+1dadomax", level=1, azione="slancio", abilita="agilità", cost=300),
+            # Total 1950 (50 avanzati)
+        ),
+    ),
+    PresetSpec(
+        id="balestriere",
+        name="Balestriere",
+        description="Balestra + pugnale offhand + armor leggera. Reload 7 turni: un colpo poi setup lungo.",
+        weapon="balestra",
+        offhand="pugnale",
+        armor="armatura_leggera",
+        skills=(
+            PresetSkillSpec(modifier="-1impedimento", level=3, cost=700),
+            PresetSkillSpec(modifier="+1tiro", level=2, azione="attaccare", classe_oggetto="balestre", cost=450),
+            PresetSkillSpec(modifier="+1tiro", level=2, azione="slancio", abilita="agilità", cost=300),
+            PresetSkillSpec(modifier="+1dadomax", level=1, azione="slancio", abilita="agilità", cost=300),
+            # Total 1750 (250 avanzati — preset semplice, exp non saturo)
+        ),
+    ),
 )
 
 

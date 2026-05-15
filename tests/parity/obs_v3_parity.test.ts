@@ -12,7 +12,6 @@ import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { createInitialState } from '@core/state';
 import { unitFromPreset, getPreset } from '@data/presets';
-import { offsetToAxial } from '@core/hex/coords';
 import { buildObsV3, N_FEATURES_TOTAL_V3 } from '@ai/obsFeaturesV3';
 import { Unit, FactionId } from '@entities/Unit';
 

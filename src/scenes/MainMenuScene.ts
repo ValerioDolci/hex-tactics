@@ -439,7 +439,7 @@ export class MainMenuScene extends Phaser.Scene {
         .setOrigin(0.5, 0);
       this.addToContent(aiLabel);
       yy += labelGap;
-      type AiLevel = 'easy' | 'hard-lite' | 'hard' | 'expert';
+      type AiLevel = 'easy' | 'hard-lite' | 'hard' | 'skirmish' | 'expert';
       const getLevel = (): AiLevel =>
         (faction === 'A' ? this.setup.aiLevelA : this.setup.aiLevelB) ?? 'easy';
       const setLevel = (lv: AiLevel) => {
@@ -447,8 +447,8 @@ export class MainMenuScene extends Phaser.Scene {
         else this.setup.aiLevelB = lv;
       };
       const levels: ReadonlyArray<AiLevel> = __SINGLEFILE__
-        ? ['easy', 'hard-lite', 'hard']
-        : ['easy', 'hard-lite', 'hard', 'expert'];
+        ? ['easy', 'hard-lite', 'hard', 'skirmish']
+        : ['easy', 'hard-lite', 'hard', 'skirmish', 'expert'];
       if (__SINGLEFILE__ && getLevel() === 'expert') {
         setLevel('hard');
         saveSetup(this.setup);
@@ -457,6 +457,7 @@ export class MainMenuScene extends Phaser.Scene {
         easy: 'Iniziato',
         'hard-lite': '✦ Maestro veloce',
         hard: '✦ Maestro (CFR)',
+        skirmish: '⚔ Skirmish (MAPPO)',
         expert: '✦✦ Gran Maestro (CFR full)',
       };
       for (const lv of levels) {
