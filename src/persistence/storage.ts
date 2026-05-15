@@ -17,12 +17,13 @@ export interface BattleSetup {
   customBuildIdB?: string;
   /** Difficoltà AI per fazione A (default 'easy').
    * - 'easy' = basicAi heuristic
-   * - 'hard' = DT distillato v14 (sync, ~2 KB)
-   * - 'expert' = Deep CFR multi-matchup distilled (ONNX ~3.5 MB, async)
+   * - 'hard-lite' = MLP distillato Lite (B variant, 52K params, sync ~270KB) — leggero per skirmish
+   * - 'hard' = MLP distillato Full (197K params, sync ~770KB)
+   * - 'expert' = Deep CFR multi-matchup distilled (ONNX ~3.5 MB, async, no singlefile)
    */
-  aiLevelA?: 'easy' | 'hard' | 'expert';
+  aiLevelA?: 'easy' | 'hard-lite' | 'hard' | 'expert';
   /** Difficoltà AI per fazione B. */
-  aiLevelB?: 'easy' | 'hard' | 'expert';
+  aiLevelB?: 'easy' | 'hard-lite' | 'hard' | 'expert';
   /**
    * Skirmish 2026-05-14: array di preset id per ciascuna faction. Se popolati,
    * sovrascrivono `presetA`/`presetB` (1v1) e schierano N unit per faction.

@@ -38,8 +38,8 @@ export class SkirmishSetupScene extends Phaser.Scene {
   private teamB: FactionTeam = { faction: 'B', budget: DEFAULT_BUDGET, units: [] };
   private modeA: 'human' | 'ai' = 'human';
   private modeB: 'human' | 'ai' = 'ai';
-  private aiLevelA: 'easy' | 'hard' = 'easy';
-  private aiLevelB: 'easy' | 'hard' = 'hard';
+  private aiLevelA: 'easy' | 'hard-lite' | 'hard' = 'easy';
+  private aiLevelB: 'easy' | 'hard-lite' | 'hard' = 'hard-lite';
   private vellumHandle?: ReturnType<typeof paintVellum>;
   /** Rendering tracking per re-render su click */
   private root!: Phaser.GameObjects.Container;
@@ -172,7 +172,12 @@ export class SkirmishSetupScene extends Phaser.Scene {
     const isFactionA = team.faction === 'A';
     const mode = isFactionA ? this.modeA : this.modeB;
     const aiLevel = isFactionA ? this.aiLevelA : this.aiLevelB;
-    const modeLabel = mode === 'human' ? 'Umano' : `AI ${aiLevel}`;
+    const aiLabelMap: Record<'easy' | 'hard-lite' | 'hard', string> = {
+      'easy': 'easy',
+      'hard-lite': 'hard-lite (veloce)',
+      'hard': 'hard (CFR)',
+    };
+    const modeLabel = mode === 'human' ? 'Umano' : `AI ${aiLabelMap[aiLevel]}`;
     const modeBtn = makeCodexButton({
       scene: this,
       x,
@@ -184,16 +189,14 @@ export class SkirmishSetupScene extends Phaser.Scene {
       fontKind: 'body',
       fontSize: 13,
       onClick: () => {
-        // Toggle: human → ai easy → ai hard → human
+        // Toggle: human → ai easy → ai hard-lite → ai hard → human
         if (mode === 'human') {
-          if (isFactionA) {
-            this.modeA = 'ai';
-            this.aiLevelA = 'easy';
-          } else {
-            this.modeB = 'ai';
-            this.aiLevelB = 'easy';
-          }
+          if (isFactionA) { this.modeA = 'ai'; this.aiLevelA = 'easy'; }
+          else { this.modeB = 'ai'; this.aiLevelB = 'easy'; }
         } else if (aiLevel === 'easy') {
+          if (isFactionA) this.aiLevelA = 'hard-lite';
+          else this.aiLevelB = 'hard-lite';
+        } else if (aiLevel === 'hard-lite') {
           if (isFactionA) this.aiLevelA = 'hard';
           else this.aiLevelB = 'hard';
         } else {

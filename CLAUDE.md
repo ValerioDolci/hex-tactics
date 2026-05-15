@@ -100,21 +100,38 @@ Ogni unit decide indipendentemente (no comunicazione team), ma l'obs space si ar
 
 ## Stato corrente
 
-**Fase**: **Post-MVP + Skirmish Phase 1 completata + cleanup AI** (2026-05-15).
+**Fase**: **Post-MVP + Skirmish Phase 1 + 5 fix UI/narrator (sessione 2026-05-15 pomeriggio)**.
 
 **MVP**: 13 milestone M1→M13 chiuse.
-**Post-MVP**: Skirmish NvN (build-a-team con budget exp, 1v1 → 10v10) Phase 1 + bug fix AI + refactor pulizia.
+**Post-MVP**: Skirmish NvN Phase 1 + 5 fix UI di sessione (vedi sotto).
 
-**Suite test**: **235 test pass + 13 skip Playwright** (su 248 totali, ~3s execution).
+**Suite test**: **257 test pass + 13 skip Playwright** (su 270 totali, ~5s execution). +22 dalla baseline 235 della mattina.
+
+### Sessione 2026-05-15 pomeriggio — fix UI + narrator (working tree, non ancora committato)
+
+5 deploy successivi su `hex-tactics-play/main`:
+
+1. **Popup "Impeto → Slancio" mentiva** sul cap (BASE_PG_FIXED dimenticato): mostrava "max teorico 7" invece di 9 per spadaccino 1d, cap 8 invece di 6 → reducer truncava in silenzio. Vedi D-056.
+2. **Refactor flusso turn-start umano** — split `START_TURN` in due fasi (`deferTransfer: true` + nuovo evento `IMPETO_TRANSFER`): ora si rolla prima e poi lo slider mostra il **cap reale** post-roll (`maxRoll − slancioRollato`). AI e back-compat invariati. Vedi D-056.
+3. **UI ricarica armi** allineata al path costo-slancio: bottone visibile per archi (prima invisibile per umani, archi non ricaricabili manualmente!), niente popup-bugia per balestra. Vedi D-057.
+4. **Popup attacco ranged** mostra tutti i numeri concreti dei modificatori (visibilità, distanza/N, slancio target, scudo passivo, RD armor, kite penalty). Vedi D-059.
+5. **Narrator A+B+C** — bug ZoC, NvN nemico rilevante, frasi legate a residual/dadi (NARROW/WIDE, LUCKY/DOOMED, RANGED_MISS_SHORT/DEFENDED/FAR, ARMOR_HEAVY), marker situazionali (FIRST_BLOOD, HP_CRITICAL, TIE_PERFECT). Vedi D-058.
+
+**File toccati (working tree, da committare)**:
+- `src/core/events.ts`, `src/core/state.ts`, `src/core/reducer.ts`, `src/core/turn.ts`: nuovo evento + nuova fase + applyImpetoTransfer
+- `src/scenes/BattleScene.ts`: askSlancio refactor, askImpetoTransferPostRoll, ricarica corretta, popup ranged completo
+- `src/ui/combatNarrator.ts`: 14 nuovi pool template, capitalize post-process, bug logici fixati
+- `tests/ui/combatNarrator.test.ts`, `tests/sim/slancio_rng_smoke.test.ts`: +14 nuovi test
 
 ### Branch attivo
 
-- **`feat/skirmish`** @ `440904c` (live su `hex-tactics-play/main`):
+- **`feat/skirmish`** @ `440904c` + working tree (5 fix di sessione, da committare):
   - Skirmish Phase 1 completa (build-a-team, target picker NvN, TeamRosterHUD, multi-deploy)
   - 5 bug fix AI heuristic (A oscillazione, B reach, E transfer impeto→slancio, F skill.level, G bounds check)
   - 3 propagation fix ad altri AI (utilityAi, mctsAi, studentMlp/Multi, legalMoves)
   - Refactor pulizia: `getImpedimentTotal` unificato, `pickTargetForAction(positionOverride?)`
   - Test CI sanity mirror: cattura regressioni AI in CI (WR mirror ∈ [30%, 70%])
+  - **+ Sessione 2026-05-15 pomeriggio (D-056..D-059): UI/narrator fix completi**
 - **`design/codex-tacticus`** @ `6189209` (base stabile pre-skirmish, rollback safe)
 - **`main`** @ `a8d05e6` (legacy)
 

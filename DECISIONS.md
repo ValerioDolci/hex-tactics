@@ -743,6 +743,100 @@
 
 ---
 
+## D-056 — Turn-start roll-then-slider: split START_TURN per cap reale post-roll
+
+- **Data**: 2026-05-15
+- **Stato**: ACTIVE
+- **Contesto**: il popup "Impeto → Slancio (2/2)" mostrava un cap conservativo pre-roll (`maxRoll − tiroMaxPossibile`) per evitare di promettere transfer che il reducer avrebbe poi truncato. Conseguenza: con tiri bassi il giocatore perdeva punti trasferibili (cap mostrato basso); con tiri alti il transfer veniva troncato in silenzio. Inoltre la formula UI dimenticava `BASE_PG_FIXED`, mostrando "max teorico" diverso da quello reale (es. 7 invece di 9 per spadaccino 1d).
+- **Decisione**: split del flusso umano in due fasi atomiche.
+  1. `START_TURN { slancioDice, deferTransfer: true }` → reducer rolla soltanto, transiziona a nuova fase `awaiting-impeto-transfer` (se `impeto > 0` e `headroom > 0`)
+  2. UI mostra slider con cap REALE = `min(impeto, maxSlancioRoll − slancioRollato)` e info "Slancio appena tirato: N"
+  3. `IMPETO_TRANSFER { amount }` → applica transfer, fase → `choosing-action`
+- **Razionale**:
+  - Il cap mostrato è ESATTAMENTE quello che verrà applicato (niente più troncamenti silenziosi)
+  - Il giocatore vede il tiro vero prima di decidere → scelta informata
+  - AI invariata (path atomic via `impetoToSlancio` + assenza di `deferTransfer`)
+  - Back-compat al 100% con golden test e dispatch storici
+- **Implementazione**: `core/events.ts` (EventImpetoTransfer + flag deferTransfer), `core/state.ts` (nuova phase), `core/turn.ts` (`applyImpetoTransfer` standalone), `core/reducer.ts` (`doStartTurn` due path + `doImpetoTransfer`), `BattleScene.askSlancio` + `askImpetoTransferPostRoll`
+- **Conseguenze**: 1 evento in più nella sequenza umana (atomic dispatch ancora disponibile per AI/test); UX più chiara, niente più popup ingannevole.
+
+---
+
+## D-057 — UI ricarica armi allineata al path costo-slancio (no popup prova abilità per archi/balestra)
+
+- **Data**: 2026-05-15
+- **Stato**: ACTIVE
+- **Contesto**: dal refactor 2026-05-04 (rev3) archi e balestra ricaricano via `reloadCostSlancio` (costo fisso slancio, NO prova abilità). Il reducer era allineato (path NEW vince su path LEGACY), ma:
+  - Il popup `startReloadFlow` mostrava "Tiro 1-2 d6 + 2 fissi, successo se ≥ 7" (= regole prova abilità) — fuorviante: la scelta dadi era ignorata dal reducer
+  - Il bottone "Ricarica" appariva solo se `w.range.reload != null` → archi (che hanno solo `reloadCostSlancio`) **non avevano il bottone** → l'umano arciere non poteva ricaricare via UI (game-over forzato a slancio finito). L'AI invece era allineata in `legalMoves.ts:213`.
+- **Decisione**:
+  - Bottone visibile per qualunque arma con `reload != null OR reloadCostSlancio != null`
+  - Path NEW (`reloadCostSlancio`): no popup, dispatch diretto. Il bottone già dice "(costa N slancio, hai X)". Reason "slancio insufficiente" se mancano punti.
+  - Path LEGACY (`reload` solo, oggi nessun arma): popup attuale (mantenuto per back-compat se reintrodotto)
+- **Razionale**: simmetria UI/AI/reducer. Niente popup che mente.
+- **Implementazione**: `BattleScene.showActionMenu` (riga ~1255) + `startReloadFlow` (riga ~1316).
+- **Conseguenze**: arciere giocabile da umano in tutti i casi.
+
+---
+
+## D-058 — Combat narrator collegato a residual / dadi / situazione (B+C)
+
+- **Data**: 2026-05-15
+- **Stato**: ACTIVE
+- **Contesto**: la narrazione di combat usava SOLO `effectiveDamage` per la magnitudo. Ignorava: dadi tirati (lucky/doomed), `residual` (vittoria stretta vs schiacciante), tipo di neutralizzazione del miss ranged (tirata bassa vs alta + scudo + RD).
+- **Decisione**: introdurre nuovi pool template attivati da condizioni numeriche specifiche.
+  - **B4**: `DODGE_/PARRY_*_NARROW` (|residual| ≤ 3) e `_WIDE` (|residual| ≥ 8) per le difese; `HIT_NARROW` / `HIT_WIDE` per ranged hit
+  - **B5**: `LUCKY_ATK` (tutti 6 sui dadi atk + hit) e `DOOMED_ATK` (tutti 1 + miss) — solo se ≥ 2 dadi tirati
+  - **B6**: `RANGED_MISS_SHORT` / `_DEFENDED` / `_FAR` (tirata bassa / alta neutralizzata / annullata da distanza)
+  - **B7**: `ARMOR_ABSORB_HEAVY` quando `residual ≥ 10` ma armor blocca tutto
+  - **C**: marker situazionali one-shot — `FIRST_BLOOD` (prima ferita del match), `HP_CRITICAL` (difensore scende sotto ¼ HP per la prima volta), `TIE_PERFECT` (residual = 0 su dodge/parry)
+  - Bug logici fixati: ZoC narrato solo se def vince l'asta (era all'apertura), `findRelevantEnemyForMovement` invece di `findEnemy` random in skirmish NvN
+  - Bonus: `capitalizeAfterDot` post-process automatico
+- **Razionale**: la narrazione racconta i numeri, non li ignora. "Schiva all'ultimo" vs "non si muove neanche tanto" raccontano due partite diverse.
+- **Implementazione**: `src/ui/combatNarrator.ts` (~250 righe modificate, 14 nuovi pool template). 14 nuovi smoke test in `tests/ui/combatNarrator.test.ts`.
+- **Conseguenze**: narrazione più viva e legata allo stato di gioco, tono "marginalia di trattato di scherma" preservato.
+
+---
+
+## D-059 — Popup attacco ranged espone tutti i modificatori concreti
+
+- **Data**: 2026-05-15
+- **Stato**: ACTIVE
+- **Contesto**: `askAttackerDice` per ranged mostrava una riga generica "(Ranged: bonus visibilità + malus distanza/slancio target applicati al tiro)" senza numeri. L'utente non poteva valutare 1d vs 2d sapendo cosa stava sommando.
+- **Decisione**: espandere la sezione ranged con tutti i termini di `composeRangedAttackRoll` (visibilità, distanza/N, slancio target, scudo passivo target con stance, RD armor target, kite penalty hex mossi).
+- **Razionale**: trasparenza UI, decisioni informate.
+- **Implementazione**: `BattleScene.askAttackerDice` blocco `if (isRanged)` esteso, import `computeLoS` + `getArmor`.
+- **Conseguenze**: nessuna info nascosta nel ranged. Coerente col reducer.
+
+---
+
+## D-060 — AI "Hard-lite": MLP B variant integrato come 4° livello AI
+
+- **Data**: 2026-05-15 sera
+- **Stato**: ACTIVE
+- **Contesto**: l'AI Hard attuale (MLP Full distillato Deep CFR) ha 197K parametri e ~770KB inline nel singlefile. Per skirmish 10v10 (20 inference per turno) è pesante. Sprint 2 di analisi feature importance ha rivelato che G8 history (60 features = 26%) è zero-padded (mai usata) e che molte equip/build features hanno peso vicino a zero.
+- **Decisione**: aggiungere un 4° livello AI `'hard-lite'` basato su MLP **B variant**:
+  - Input 123 (45 obs filtrate via `STUDENT_LITE_OBS_KEEP_IDX` + 78 build)
+  - Hidden 128, 3 layer = 52K params (-74% vs Full)
+  - Bundle JS ~270KB (-65% vs Full ~770KB)
+  - Inference ~2-4× più rapida (utile per skirmish multi-unit)
+  - Performance: avg|Δ| vs teacher self-play = 0.092 (vs Full 0.081 = perdita ~14%)
+- **Razionale**: trade-off ottimo per skirmish e mobile. Pruning aggressivo + bilanciamento input/hidden recupera il 80% del gap di capacity.
+- **Implementazione**: nuovo file `src/ai/studentMlpAiLite.ts` (consumer + filter) + `src/ai/studentMlpWeightsLite.ts` (pesi base64). 5 dispatch site in `BattleScene.ts` aggiornati con helper `aiDecideHard(state, unitId, level)`. UI in `MainMenuScene.ts` + `SkirmishSetupScene.ts` con label "✦ Maestro veloce".
+- **Conseguenze**: 4 livelli AI disponibili (3 in singlefile: easy, hard-lite, hard). Bundle singlefile cresce a 3.06MB (era 2.78MB) — sia Lite che Full inline. Toolchain Python distill+eval+export lite documentata in `python/cfr/SPRINT2_TOOLS.md`.
+
+### Esperimenti collaterali (Sprint 2)
+
+Tentativi di fine-tuning self-play del C model (17K params) per recuperare gap vs Full:
+- **REINFORCE puro**: ❌ mode collapse drammatico (-117% performance, entropy 1.13 → 0.02)
+- **REINFORCE + KL regularization**: ✓ stabile ma marginale (+5%)
+- **Iterated distillation** (AlphaZero-light): ≈ neutro
+- **Combinazione**: ≈ neutro
+
+**Lesson**: il bottleneck dei modelli leggeri è la **capacità** (params), non l'algoritmo. Per veri miglioramenti serve un teacher esterno migliore (Sprint 3 — Deep CFR team-aware su skirmish).
+
+---
+
 ## Decisioni pending (da prendere ad un certo punto)
 
 - ~~**D-pending-A**: pack asset~~ → **rimandato post-MVP**, rendering vettoriale OK
