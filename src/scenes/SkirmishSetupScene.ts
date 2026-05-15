@@ -38,8 +38,12 @@ export class SkirmishSetupScene extends Phaser.Scene {
   private teamB: FactionTeam = { faction: 'B', budget: DEFAULT_BUDGET, units: [] };
   private modeA: 'human' | 'ai' = 'human';
   private modeB: 'human' | 'ai' = 'ai';
+  // 2026-05-15 sera (Sprint 3 Phase 3.0): default Easy per entrambe le faction
+  // skirmish. Le AI distillate (hard-lite/hard) sono addestrate per 1v1 e in skirmish
+  // perdono 73-97% vs heuristic Easy. Lasciate selezionabili per playtest ma NON
+  // default. Sprint 3 produrrà una skirmish-AI dedicata che le sostituirà.
   private aiLevelA: 'easy' | 'hard-lite' | 'hard' = 'easy';
-  private aiLevelB: 'easy' | 'hard-lite' | 'hard' = 'hard-lite';
+  private aiLevelB: 'easy' | 'hard-lite' | 'hard' = 'easy';
   private vellumHandle?: ReturnType<typeof paintVellum>;
   /** Rendering tracking per re-render su click */
   private root!: Phaser.GameObjects.Container;
@@ -172,10 +176,12 @@ export class SkirmishSetupScene extends Phaser.Scene {
     const isFactionA = team.faction === 'A';
     const mode = isFactionA ? this.modeA : this.modeB;
     const aiLevel = isFactionA ? this.aiLevelA : this.aiLevelB;
+    // 2026-05-15: hard/hard-lite sono addestrati per 1v1 → in skirmish perdono
+    // 73-97% vs heuristic Easy. Etichette esplicite per non ingannare.
     const aiLabelMap: Record<'easy' | 'hard-lite' | 'hard', string> = {
-      'easy': 'easy',
-      'hard-lite': 'hard-lite (veloce)',
-      'hard': 'hard (CFR)',
+      'easy': 'easy (consigliato)',
+      'hard-lite': 'hard-lite ⚠ 1v1-only',
+      'hard': 'hard (CFR) ⚠ 1v1-only',
     };
     const modeLabel = mode === 'human' ? 'Umano' : `AI ${aiLabelMap[aiLevel]}`;
     const modeBtn = makeCodexButton({
