@@ -29,6 +29,44 @@ git cherry-pick 67b23a2 fbf1464 34b61bd 7001540 440904c
 
 ---
 
+## 🆕 AI Stage 5b "Maestro Generalista" + bug audit (2026-05-15/16)
+
+### Cosa è live (sessione 2026-05-15/16)
+
+**AI Master Stage 5b** — nuovo livello `★ Maestro Generalista` nel MainMenu:
+- Trained MAPPO 3M step + warm start dal Stage 3, curriculum `team_size_pool=[1,2,3,4]`
+- Distillato a MLP hidden=96 (32K params, 170KB inline base64)
+- **Performance vs basic_ai**: 1v1=92% / 2v2=96% / 3v3=90% / 4v4=80% → **media 89.5%**
+- Vince contro Stage 3 (81%) e Stage 4 (80%) → unifica i 3 modelli con un singolo
+- File consumer: `src/ai/studentMlpAiSkirmishMaster.ts`, weights `studentMlpWeightsSkirmishMaster.ts`
+
+**Bug fix in `basicai_opponent_via_state`** (`hex_tactics_env/skirmish_env.py`):
+- Fallback restituiva sempre prima `EventMove` legale → mossa identità → loop infinito in `_advance_to_self_turn` per matchup con team grandi + mix preset (specialmente ranged)
+- Fix: `rng.choice(candidates)` invece di `return i` su prima trovata
+- Riduzione bug: 58 → 6 sospetti (-90%) su 223 matchup balance test
+
+### Balance test overnight 2026-05-16
+
+Eval Stage 5b distilled su 223 matchup a parità di budget exp. Sistema costo: PG base = 1000 exp + skill_cost. Tier ladder lite/med/high/elite (1000/3000/5000/7000).
+
+**Pattern emersi (ora misurati con dati puliti)**:
+1. **Lite_stack ingiocabile** (93% tie su 5+ unit lite): sistema "costo base 1000 + 0 skill" da rivedere — lite andrebbe alzato a ~1500 con armatura leggera + 1 skill
+2. **Tier ranking**: lite ≪ med ≈ high < elite (gap 2-25%)
+3. **Quality > Quantity**: 2 high mix vs 3 med mix = 90% (qualità batte)
+4. **1 elite vs 4 lite ranged** = 50% (perfectly balanced — interessante per design)
+5. **1 tank_elite vs 4 spa_lite** = 7% (swarm batte tank elite)
+6. **Composizione conta più del tier**: 3 med diff vs 3 med = 87%
+
+**Tool riproducibili** in `python/balance_tools/` (extra_presets monkey-patch + eval + analyze + summary).
+
+### Decisioni game-design pending (post test)
+
+- Rivedere "lite" da 1000 a ~1500 exp con gear minimo (armatura leggera + 1 skill)
+- Decidere se sistema "costo base PG" è la strada o serve altro pricing
+- Sostituire `skirmish` + `skirmish-1v1` con solo `skirmish-master` in futuro? Per ora coesistono.
+
+---
+
 ## 🆕 Skirmish — Phase 1 chiusa + AI cleanup (2026-05-15)
 
 ### Cosa è live

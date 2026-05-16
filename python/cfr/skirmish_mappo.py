@@ -51,18 +51,22 @@ def mask_fn(env: SkirmishEnv) -> np.ndarray:
     return env.action_masks()
 
 
-def make_env_fn(team_size: int, opponent: str, seed: int, max_steps: int = 500) -> Callable[[], SkirmishEnv]:
-    """Factory di env (per SubprocVecEnv)."""
+def make_env_fn(team_size: int, opponent: str, seed: int, max_steps: int = 500,
+                team_size_pool=None, allow_asymmetric: bool = False) -> Callable[[], SkirmishEnv]:
+    """Factory di env (per SubprocVecEnv).
+
+    Stage 5: team_size_pool=[1,2,3,4,5] + allow_asymmetric=True per varietà
+    massima durante training.
+    """
     def _make():
+        kwargs = dict(team_size=team_size, max_steps=max_steps, seed=seed,
+                      team_size_pool=team_size_pool, allow_asymmetric=allow_asymmetric)
         if opponent == "basic_ai":
-            env = SkirmishEnv(team_size=team_size, opponent_kind="basic_ai",
-                              max_steps=max_steps, seed=seed)
+            env = SkirmishEnv(opponent_kind="basic_ai", **kwargs)
         elif opponent == "random":
-            env = SkirmishEnv(team_size=team_size, opponent_policy=random_opponent,
-                              max_steps=max_steps, seed=seed)
+            env = SkirmishEnv(opponent_policy=random_opponent, **kwargs)
         elif opponent == "heuristic":
-            env = SkirmishEnv(team_size=team_size, opponent_policy=heuristic_opponent,
-                              max_steps=max_steps, seed=seed)
+            env = SkirmishEnv(opponent_policy=heuristic_opponent, **kwargs)
         else:
             raise ValueError(f"Unknown opponent: {opponent}")
         env = ActionMasker(env, mask_fn)
@@ -138,6 +142,10 @@ def main():
     ap.add_argument("--checkpoint-freq", type=int, default=100_000)
     ap.add_argument("--init-from", default=None,
                     help="Path a un modello .zip salvato. Se fornito, warm start (transfer learning).")
+    ap.add_argument("--team-size-pool", default=None,
+                    help="comma-separated team sizes for random per-episode mix (es '1,2,3,4'). Sostituisce --team-size.")
+    ap.add_argument("--asymmetric", action="store_true",
+                    help="Se True, team_size_a può differire da team_size_b (es 2v3, 3v4)")
     args = ap.parse_args()
 
     print(f"=== MAPPO Sprint 3 Phase 3.C — team_size={args.team_size} ===", file=sys.stderr)
@@ -145,7 +153,14 @@ def main():
           f"n_envs={args.n_envs}, hidden={args.hidden}", file=sys.stderr)
 
     # Vec env
-    env_fns = [make_env_fn(args.team_size, args.opponent, seed=args.seed + i, max_steps=args.max_steps_ep)
+    team_size_pool = None
+    if args.team_size_pool:
+        team_size_pool = [int(x) for x in args.team_size_pool.split(",")]
+        print(f"  team_size_pool = {team_size_pool}, asymmetric = {args.asymmetric}", file=sys.stderr)
+    env_fns = [make_env_fn(args.team_size, args.opponent, seed=args.seed + i,
+                            max_steps=args.max_steps_ep,
+                            team_size_pool=team_size_pool,
+                            allow_asymmetric=args.asymmetric)
                for i in range(args.n_envs)]
     if args.n_envs > 1:
         venv = SubprocVecEnv(env_fns)

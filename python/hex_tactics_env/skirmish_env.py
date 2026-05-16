@@ -134,12 +134,14 @@ def basicai_opponent_via_state(state, model, rng: random.Random) -> int:
                 break
         if match:
             return i
-    # Fallback: prima azione del tipo desiderato
-    for i, ev in enumerate(legal_events):
-        if ev.__class__.__name__ == target_event_type:
-            return i
-    # Fallback ultimo: prima azione legale
-    return 0
+    # Fallback: random tra azioni del tipo desiderato (non la PRIMA — vedi bug
+    # overnight 2026-05-16: la prima EventMove può essere mossa identità/invalida
+    # → no-op → loop infinito in _advance_to_self_turn).
+    candidates = [i for i, ev in enumerate(legal_events) if ev.__class__.__name__ == target_event_type]
+    if candidates:
+        return rng.choice(candidates)
+    # Fallback ultimo: random legal (NON 0 fisso, stesso motivo).
+    return rng.randrange(len(legal_events)) if legal_events else 0
 
 
 class SkirmishEnv(gym.Env):
@@ -151,6 +153,8 @@ class SkirmishEnv(gym.Env):
         self,
         preset_pool: Optional[List[List[str]]] = None,
         team_size: int = 2,
+        team_size_pool: Optional[List[int]] = None,
+        allow_asymmetric: bool = False,
         opponent_policy: Optional[OpponentPolicyFn] = None,
         opponent_kind: str = "callback",  # "callback" | "basic_ai"
         max_steps: int = 600,
@@ -180,7 +184,19 @@ class SkirmishEnv(gym.Env):
 
         self.model = SkirmishGameModel(seed=seed)
         self.team_size = team_size
-        self.preset_pool = preset_pool or self._default_pool(team_size)
+        # Sprint 3 Stage 5: pool team size per random per-episode + asimmetria
+        # team_size_pool=[1,2,3,4,5] → pesca random per episodio (uniform)
+        # allow_asymmetric=True → team_size_a può differire da team_size_b (es. 2v3)
+        self.team_size_pool = team_size_pool  # se None usa team_size fisso
+        self.allow_asymmetric = allow_asymmetric
+        # Pool teams costruito una volta sola: tutti i mix possibili dei 7 preset
+        if preset_pool is not None:
+            self.preset_pool = preset_pool
+        elif team_size_pool is not None:
+            # Pool dinamico: build teams per ogni team size in pool
+            self.preset_pool = self._mixed_size_pool(team_size_pool)
+        else:
+            self.preset_pool = self._default_pool(team_size)
         self.opponent_policy = opponent_policy or random_opponent
         self.opponent_kind = opponent_kind
         self.max_steps = max_steps
@@ -194,6 +210,15 @@ class SkirmishEnv(gym.Env):
         self._state: Optional[CFRStateMulti] = None
         self._last_team_score = 0.0
         self._reset_counter = 0
+        # Eval-only: se settati, reset() forza esattamente questi due team
+        # (bypassa pesca da preset_pool). Side swap continua a funzionare.
+        self._fixed_team_a: Optional[List[str]] = None
+        self._fixed_team_b: Optional[List[str]] = None
+
+    def set_fixed_teams(self, team_a: List[str], team_b: List[str]) -> None:
+        """Forza team_a/team_b per i prossimi reset (eval-mode)."""
+        self._fixed_team_a = list(team_a)
+        self._fixed_team_b = list(team_b)
 
     @staticmethod
     def _default_pool(team_size: int) -> List[List[str]]:
@@ -209,6 +234,34 @@ class SkirmishEnv(gym.Env):
         # Aggiungi anche tutti i mirror puri
         for pid in all_ids:
             pool.append([pid] * team_size)
+        return pool
+
+    @staticmethod
+    def _mixed_size_pool(team_sizes: List[int]) -> List[List[str]]:
+        """Pool MOLTO esteso: per ogni team_size in pool, ~80 mix random + tutti i mirror.
+        Sprint 3 Stage 5 — varietà massima per generalizzazione."""
+        from hex_tactics.data.presets import PRESETS
+        all_ids = [p.id for p in PRESETS]
+        rng = random.Random(0)
+        pool = []
+        for ts in team_sizes:
+            for _ in range(80):
+                team = [rng.choice(all_ids) for _ in range(ts)]
+                pool.append(team)
+            # Mirror puri per ogni preset
+            for pid in all_ids:
+                pool.append([pid] * ts)
+            # Bilanced: 1 di ogni preset (se team_size >= len(all_ids))
+            if ts >= len(all_ids):
+                pool.append(list(all_ids[:ts]))
+            # Mix focalizzati (combinazioni a 2 preset)
+            for pi in all_ids:
+                for pj in all_ids:
+                    if pi == pj:
+                        continue
+                    half = ts // 2
+                    rest = ts - half
+                    pool.append([pi] * half + [pj] * rest)
         return pool
 
     def _team_score(self, state: CFRStateMulti) -> float:
@@ -289,9 +342,23 @@ class SkirmishEnv(gym.Env):
         super().reset(seed=seed)
         if seed is not None:
             self.rng = random.Random(seed)
-        # Pesca un matchup random dal pool
-        team_a = self.rng.choice(self.preset_pool)
-        team_b = self.rng.choice(self.preset_pool)
+        # Eval-mode: team fissi (bypass pesca random)
+        if self._fixed_team_a is not None and self._fixed_team_b is not None:
+            team_a = self._fixed_team_a
+            team_b = self._fixed_team_b
+        # Stage 5: pesca team size random per episode (se pool definito)
+        elif self.team_size_pool is not None:
+            ts_a = self.rng.choice(self.team_size_pool)
+            ts_b = self.rng.choice(self.team_size_pool) if self.allow_asymmetric else ts_a
+            # Filtra pool per matching team size
+            pool_a = [t for t in self.preset_pool if len(t) == ts_a]
+            pool_b = [t for t in self.preset_pool if len(t) == ts_b]
+            team_a = self.rng.choice(pool_a) if pool_a else self._mixed_size_pool([ts_a])[0]
+            team_b = self.rng.choice(pool_b) if pool_b else self._mixed_size_pool([ts_b])[0]
+        else:
+            # Static team_size mode
+            team_a = self.rng.choice(self.preset_pool)
+            team_b = self.rng.choice(self.preset_pool)
         # Swap chi è "self" per training fair
         if self.swap_faction_each_reset:
             self._self_faction = "A" if self._reset_counter % 2 == 0 else "B"

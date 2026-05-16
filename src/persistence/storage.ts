@@ -20,13 +20,16 @@ export interface BattleSetup {
    * - 'hard-lite' = MLP Lite 1v1 (B variant, 52K params, sync ~270KB)
    * - 'hard' = MLP Full 1v1 (197K params, sync ~770KB)
    * - 'expert' = Deep CFR ONNX (no singlefile)
-   * - 'skirmish' = MLP Skirmish (Sprint 3, distillato da MAPPO, 17K params, ~93KB).
-   *   Specializzato per skirmish NvN: 82-90% WR vs basic_ai in 2v2-4v4
-   *   (vs Hard-lite/Hard che erano 7-13% in skirmish — +12-30x miglioramento).
+   * - 'skirmish' = MLP Skirmish Stage 3 (multi-purpose, 17K params, ~93KB).
+   *   1v1=68%/2v2=84%/3v3=90%/4v4=82% vs basic_ai (forte in 4v4, debole in 1v1).
+   * - 'skirmish-1v1' = MLP Skirmish 1v1 dedicato (Stage 4, 17K params, ~93KB).
+   *   1v1=98%/2v2=94%/3v3=86%/4v4=42% (overfitted 1v1, crolla in 4v4).
+   * - 'skirmish-master' = MLP Skirmish Generalist (Stage 5b, 32K params, ~170KB).
+   *   1v1=92%/2v2=96%/3v3=90%/4v4=80% — il migliore "tuttofare" su tutte le size.
    */
-  aiLevelA?: 'easy' | 'hard-lite' | 'hard' | 'skirmish' | 'skirmish-1v1' | 'expert';
+  aiLevelA?: 'easy' | 'hard-lite' | 'hard' | 'skirmish' | 'skirmish-1v1' | 'skirmish-master' | 'expert';
   /** Difficoltà AI per fazione B. */
-  aiLevelB?: 'easy' | 'hard-lite' | 'hard' | 'skirmish' | 'skirmish-1v1' | 'expert';
+  aiLevelB?: 'easy' | 'hard-lite' | 'hard' | 'skirmish' | 'skirmish-1v1' | 'skirmish-master' | 'expert';
   /**
    * Skirmish 2026-05-14: array di preset id per ciascuna faction. Se popolati,
    * sovrascrivono `presetA`/`presetB` (1v1) e schierano N unit per faction.
