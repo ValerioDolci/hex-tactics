@@ -27,9 +27,9 @@ export interface BattleSetup {
    * - 'skirmish-master' = MLP Skirmish Generalist (Stage 5b, 32K params, ~170KB).
    *   1v1=92%/2v2=96%/3v3=90%/4v4=80% — il migliore "tuttofare" su tutte le size.
    */
-  aiLevelA?: 'easy' | 'hard-lite' | 'hard' | 'skirmish' | 'skirmish-1v1' | 'skirmish-master' | 'expert';
+  aiLevelA?: 'easy' | 'hard-lite' | 'hard' | 'skirmish' | 'skirmish-1v1' | 'skirmish-master' | 'skirmish-master-ext' | 'expert';
   /** Difficoltà AI per fazione B. */
-  aiLevelB?: 'easy' | 'hard-lite' | 'hard' | 'skirmish' | 'skirmish-1v1' | 'skirmish-master' | 'expert';
+  aiLevelB?: 'easy' | 'hard-lite' | 'hard' | 'skirmish' | 'skirmish-1v1' | 'skirmish-master' | 'skirmish-master-ext' | 'expert';
   /**
    * Skirmish 2026-05-14: array di preset id per ciascuna faction. Se popolati,
    * sovrascrivono `presetA`/`presetB` (1v1) e schierano N unit per faction.
