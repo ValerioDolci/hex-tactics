@@ -26,7 +26,12 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from hex_tactics.ai.legal_moves import legal_moves
-from hex_tactics.ai.obs_features_v3 import build_obs_v3, N_FEATURES_TOTAL_V3
+from hex_tactics.ai.obs_features_v3 import build_obs_v3, N_FEATURES_TOTAL_V3  # noqa: F401
+# V4 (Sprint 3 2026-05-16): outcome-based features sperimentale, integrato in V5.
+from hex_tactics.ai.obs_features_v4 import build_obs_v4, N_FEATURES_TOTAL_V4  # noqa: F401
+# V5 (Sprint 3 2026-05-16 sera): V3 + V4 derivati selezionati per generalizzazione
+# su build custom. 158 features. Warm start da Stage 5b via expand_policy_weights.
+from hex_tactics.ai.obs_features_v5 import build_obs_v5, N_FEATURES_TOTAL_V5
 from hex_tactics.core.events import (
     EventBidMovement, EventChooseAttackerDice, EventChooseCarica,
     EventChooseDefense, EventDeclareAttack, EventEndTurn, EventMove,
@@ -170,8 +175,11 @@ class SkirmishGameModel:
         """Reward in [-1, +1]. Tie-break gerarchico per evitare reward=0 troppo
         frequente in skirmish (problema osservato: 82% tie con random play).
 
-        Order: winner declarato > # unit alive delta > HP totale delta > 0.0.
-        Per tie veri (tutto uguale), reward=0 (raro).
+        Order: winner declarato > # unit alive delta > HP totale delta > tie-penalty.
+
+        2026-05-16 (anti-stallo): tie senza damage = -0.3 per ENTRAMBI i lati
+        (penalty inazione), HP delta scalato a ±0.9 (era ±0.5). Forza il modello
+        a non rimanere immobile per evitare reward 0.
         """
         if not self.is_terminal(state):
             return 0.0
@@ -193,12 +201,14 @@ class SkirmishGameModel:
             r = +1.0 if a_won else -1.0
             return r if player == PLAYER_A else -r
 
-        # # alive uguale: tie-break su HP totale (segnale fine, scaled)
+        # # alive uguale: tie-break su HP totale (segnale forte, scaled ±0.9)
+        # 2026-05-16 (revised): rimossa tie penalty -0.3, creava local optimum
+        # "always end turn". Affidarsi a time penalty in env step + hp_delta scaled.
         hp_delta = hp_a - hp_b
         if abs(hp_delta) < 1e-6:
             return 0.0
-        # Scaled in [-0.5, +0.5] per non confondere con winner
-        r = max(-0.5, min(0.5, hp_delta / hp_max_total))
+        # Scaled in [-0.9, +0.9] per dare segnale forte ma sotto winner declarato
+        r = max(-0.9, min(0.9, 0.9 * hp_delta / hp_max_total * 4))
         return r if player == PLAYER_A else -r
 
     def legal_actions(self, state: CFRStateMulti) -> List[int]:
@@ -265,7 +275,8 @@ class SkirmishGameModel:
 
         enemy_id = state.main_threat_for(faction)
         try:
-            obs = build_obs_v3(
+            # V5 = V3 (one-hot equipment) + V4 derivati selezionati.
+            obs = build_obs_v5(
                 state=state.game_state,
                 agent_faction=faction,
                 agent_unit_id=unit_id,
@@ -274,7 +285,7 @@ class SkirmishGameModel:
             )
             return obs.astype(np.float32)
         except Exception:
-            return np.zeros(N_FEATURES_TOTAL_V3, dtype=np.float32)
+            return np.zeros(N_FEATURES_TOTAL_V5, dtype=np.float32)
 
 
 # Smoke test

@@ -37,7 +37,7 @@ if ROOT not in sys.path:
 from sb3_contrib import MaskablePPO
 from sb3_contrib.common.wrappers import ActionMasker
 from hex_tactics_env.skirmish_env import SkirmishEnv
-from hex_tactics.ai.obs_features_v3 import N_FEATURES_TOTAL_V3
+from hex_tactics.ai.obs_features_v5 import N_FEATURES_TOTAL_V5 as N_FEATURES_TOTAL_V3
 
 MAX_ACTIONS = 24
 

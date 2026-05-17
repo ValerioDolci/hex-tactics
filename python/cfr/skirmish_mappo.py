@@ -52,15 +52,18 @@ def mask_fn(env: SkirmishEnv) -> np.ndarray:
 
 
 def make_env_fn(team_size: int, opponent: str, seed: int, max_steps: int = 500,
-                team_size_pool=None, allow_asymmetric: bool = False) -> Callable[[], SkirmishEnv]:
+                team_size_pool=None, allow_asymmetric: bool = False,
+                preset_pool=None, reward_shape_coef: float = 0.1) -> Callable[[], SkirmishEnv]:
     """Factory di env (per SubprocVecEnv).
 
     Stage 5: team_size_pool=[1,2,3,4,5] + allow_asymmetric=True per varietà
     massima durante training.
+    preset_pool: lista di teams per curriculum (sostituisce default).
     """
     def _make():
         kwargs = dict(team_size=team_size, max_steps=max_steps, seed=seed,
-                      team_size_pool=team_size_pool, allow_asymmetric=allow_asymmetric)
+                      team_size_pool=team_size_pool, allow_asymmetric=allow_asymmetric,
+                      preset_pool=preset_pool, reward_shape_coef=reward_shape_coef)
         if opponent == "basic_ai":
             env = SkirmishEnv(opponent_kind="basic_ai", **kwargs)
         elif opponent == "random":
@@ -146,6 +149,11 @@ def main():
                     help="comma-separated team sizes for random per-episode mix (es '1,2,3,4'). Sostituisce --team-size.")
     ap.add_argument("--asymmetric", action="store_true",
                     help="Se True, team_size_a può differire da team_size_b (es 2v3, 3v4)")
+    ap.add_argument("--preset-pool-json", default=None,
+                    help="Path JSON con lista di teams (per curriculum). Es: [['spadaccino'],['spadaccino','arciere']]. "
+                         "Sostituisce team_size_pool/default pool.")
+    ap.add_argument("--reward-shape-coef", type=float, default=0.1,
+                    help="Coef Δ team_score per step. Più alto = segnale più forte per fare damage durante episodio.")
     args = ap.parse_args()
 
     print(f"=== MAPPO Sprint 3 Phase 3.C — team_size={args.team_size} ===", file=sys.stderr)
@@ -157,10 +165,18 @@ def main():
     if args.team_size_pool:
         team_size_pool = [int(x) for x in args.team_size_pool.split(",")]
         print(f"  team_size_pool = {team_size_pool}, asymmetric = {args.asymmetric}", file=sys.stderr)
+    preset_pool = None
+    if args.preset_pool_json:
+        import json
+        with open(args.preset_pool_json) as f:
+            preset_pool = json.load(f)
+        print(f"  preset_pool: {len(preset_pool)} teams from {args.preset_pool_json}", file=sys.stderr)
     env_fns = [make_env_fn(args.team_size, args.opponent, seed=args.seed + i,
                             max_steps=args.max_steps_ep,
                             team_size_pool=team_size_pool,
-                            allow_asymmetric=args.asymmetric)
+                            allow_asymmetric=args.asymmetric,
+                            preset_pool=preset_pool,
+                            reward_shape_coef=args.reward_shape_coef)
                for i in range(args.n_envs)]
     if args.n_envs > 1:
         venv = SubprocVecEnv(env_fns)

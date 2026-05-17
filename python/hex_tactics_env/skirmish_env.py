@@ -39,7 +39,7 @@ from cfr.skirmish_game_model import (
     SkirmishGameModel, CFRStateMulti,
     PLAYER_A, PLAYER_B, PLAYER_CHANCE, MAX_ACTIONS,
 )
-from hex_tactics.ai.obs_features_v3 import N_FEATURES_TOTAL_V3
+from hex_tactics.ai.obs_features_v5 import N_FEATURES_TOTAL_V5 as N_FEATURES_TOTAL_V3  # V5 obs dim aliased
 
 
 # Type alias per opponent policy: prende (obs, action_mask, rng) → action int

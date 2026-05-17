@@ -227,7 +227,40 @@ PRESETS: tuple[PresetSpec, ...] = (
 )
 
 
+# Extra builds dynamically loaded from JSON pointed by env var HT_EXTRA_BUILDS_JSON.
+# Per uso in training MAPPO subprocess fork-safe: env vars sono ereditate.
+_EXTRA_BUILDS_CACHE: Optional[dict[str, PresetSpec]] = None
+
+
+def _load_extra_builds() -> dict[str, PresetSpec]:
+    global _EXTRA_BUILDS_CACHE
+    if _EXTRA_BUILDS_CACHE is not None:
+        return _EXTRA_BUILDS_CACHE
+    import os, json
+    path = os.environ.get("HT_EXTRA_BUILDS_JSON")
+    out: dict[str, PresetSpec] = {}
+    if path and os.path.isfile(path):
+        with open(path) as f:
+            data = json.load(f)
+        for entry in data:
+            skills = tuple(PresetSkillSpec(**s) for s in entry.get("skills", []))
+            out[entry["id"]] = PresetSpec(
+                id=entry["id"], name=entry["name"], description=entry["description"],
+                weapon=entry.get("weapon"), offhand=entry.get("offhand"),
+                armor=entry.get("armor"),
+                thrown_inventory=tuple(entry.get("thrown_inventory", [])),
+                backup_weapon=entry.get("backup_weapon"),
+                skills=skills,
+            )
+    _EXTRA_BUILDS_CACHE = out
+    return out
+
+
 def get_preset(id_: str) -> Optional[PresetSpec]:
+    # Lookup nel registry esteso (file JSON via env var)
+    extras = _load_extra_builds()
+    if id_ in extras:
+        return extras[id_]
     for p in PRESETS:
         if p.id == id_:
             return p
