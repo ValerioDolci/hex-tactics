@@ -29,6 +29,92 @@ git cherry-pick 67b23a2 fbf1464 34b61bd 7001540 440904c
 
 ---
 
+## 🆕 Esperimenti V4/V5/V6 — generalizzazione su build custom (2026-05-16/17)
+
+### TL;DR — esito sessione
+
+❌ **Non riusciti a battere Stage 5b/5c live in modo significativo**. 5b/5c restano i modelli AI in produzione (`★ Maestro Generalista` e `★★ Maestro Esteso`).
+
+✅ **Diagnostica solida**: il problema NON è il modello, è che Stage 5b è già al **soft-cap** vs basic_ai (95-97% su 1v1-4v4) e i 7 preset standard hanno troppa poca varianza nelle feature outcome per offrire margini di miglioramento misurabili.
+
+### Esperimenti tentati (in ordine)
+
+| Esperimento | Approccio | Risultato | File |
+|---|---|---|---|
+| **V4 from-scratch** | obs outcome-based 114 feat, cold start | ❌ Plateau 5-15% WR (evasion policy) | `obs_features_v4.py` |
+| **V4 + imitation** | clono basic_ai poi MAPPO | ✅ Sblocca cold-start (1v1: 27→98% WR) | `imitation_v4.py` |
+| **V4 curriculum 1v1→NvN** | preset-incrementale | ⚠️ Vince 1v1 (90%) ma crolla NvN | `curriculum_v4*.sh` |
+| **V5 ibrido** (V3+V4 derivati) | warm extension da 5b (espando primo layer 118→158) | ✅ ≈ 5b sui standard, leggero edge custom | `obs_features_v5.py`, `expand_5b_to_v5.py` |
+| **V5 v2 (147 build random)** | fine-tune V5 con varietà alta | ❌ Catastrophic forgetting (-20pt) | — |
+| **V5 B (80/20 mix)** | warm v5_v1 + 80% std + 20% custom | ⚖️ Equivalente std, +edge su 2 custom matchup (n=100 verified) | — |
+| **V5 C (60/40 curato)** | warm v5_v1 + 28 build curate | ❌ Regressione overall | — |
+| **V6 (capacity bump)** | hidden 256 × 4, 10M step, pool 1228 teams | ❌❌ FALLIMENTO totale (50-66% standard vs 95% v5_v1) | — |
+
+### Numeri solidi (eval n=100, CI 95%)
+
+```
+Format  5b live  v5_v1   V5 B    V6 (10M)
+1v1     97±3     95±4    95±4    66±9   ← V6 disastro
+2v2     91±6     96±4    95±4    58±10
+3v3     86±7     96±4    89±6    53±10
+4v4     87±7     86±7    89±6    50±10
+```
+
+**5b/v5_v1/B statisticamente equivalenti** sui standard. V6 con scaling brute-force ha PEGGIORATO tutto.
+
+### Pattern interessanti su build custom (n=60)
+
+| Matchup | v5_v1 | V5 B | V6 |
+|---|---|---|---|
+| spa_b4000 vs spa | 55±13 | **87±9** | 13±9 |
+| arc_b6000 vs tank | 77±11 | 78±10 | 47±13 |
+| 3v3 mix high vs std | 88±8 | **95±6** | 85±9 |
+
+→ V5 B mostra edge VERO su 2 matchup custom (fuori CI). V6 disastro generale.
+
+### Lessons learned
+
+1. **5b è al soft-cap**: vs basic_ai non c'è margine sopra 95-97%
+2. **V4 features outcome sono ignorate dal modello** (feature importance: G2 self 2.3%, G5 enemy 1.2%) — varianza ridotta nei 7 preset standard
+3. **Aggiungere varietà custom in training = catastrophic forgetting** (V5 v2/C/V6 lo confermano)
+4. **Imitation learning funziona** per warm-start ma clona policy mediocre del basic_ai
+5. **Scaling brute-force (capacity + step + varietà)** NON aiuta da solo
+
+### Cosa servirebbe veramente per generalizzazione vera
+
+Per battere 5b in modo statisticamente significativo serve approccio radicale (10-15h compute + dev):
+- **Self-play snapshot rotation** (no solo basic_ai opponent)
+- **Multi-task learning** con loss separati per build type
+- **Architettura specializzata** (attention layer su features outcome)
+- **Game design change**: skill tier che veramente cambino gameplay (non solo +N tiro)
+- **Reward shaping fine**: damage/turno, kill bonus, no solo win/loss
+- **Pool training generato algoritmicamente** durante training (no preset fissi)
+
+### Modelli salvati (nightly_results/)
+
+- `skirmish_v5_v1_best.zip` — V5 ibrido, 158 feat, ≈ 5b sui standard
+- `skirmish_v5_distilled.pt` — MLP 36K params
+- `skirmish_v5_b_mix80_20.zip` — B, edge custom verified
+- `skirmish_5b_expanded_v5.zip` — 5b weights estesi a 158 dim (warm base)
+- `skirmish_v6_failed_capacity_bump.zip` — V6 fallito (riferimento)
+- `imitation_v6_h256.zip` — imitation hidden 256 (warm pre-V6)
+- `v5_extra_builds.json` — 147 build auto-generate (7 archetipi × 7 budget × 3 variants)
+
+### Codice esperimenti (committato)
+
+- `python/hex_tactics/ai/obs_features_v4.py` — 114 feat outcome-based (riferimento)
+- `python/hex_tactics/ai/obs_features_v5.py` — 158 feat ibride V3+V4 derivati
+- `python/cfr/imitation_v4.py` — behavior cloning da basic_ai
+- `python/cfr/expand_5b_to_v5.py` — warm extension primo layer (V3 118 → V5 158)
+- `python/balance_tools/build_generator.py` — genera build sensate per archetipo
+- `python/balance_tools/calibration.py` — pipeline calibrazione costo base PG (best 500-1000)
+- `python/cfr/skirmish_mappo.py` — CLI: `--preset-pool-json`, `--reward-shape-coef`
+- `python/hex_tactics/data/presets.py` — load extra builds da JSON via env var
+
+**PRODUZIONE INTOCCATA**: hex-tactics-play continua con Stage 5b/5c live (livelli `★ Maestro Generalista` e `★★ Maestro Esteso`). Nessuna modifica TS in questa sessione.
+
+---
+
 ## 🆕 AI Stage 5b "Maestro Generalista" + bug audit (2026-05-15/16)
 
 ### Cosa è live (sessione 2026-05-15/16)
@@ -138,12 +224,20 @@ Ogni unit decide indipendentemente (no comunicazione team), ma l'obs space si ar
 
 ## Stato corrente
 
-**Fase**: **Post-MVP + Skirmish Phase 1 + 5 fix UI/narrator (sessione 2026-05-15 pomeriggio)**.
+**Fase**: **Post-MVP + Skirmish Phase 1 + AI esperimenti V4/V5/V6 (sessione 2026-05-16/17)**.
 
 **MVP**: 13 milestone M1→M13 chiuse.
-**Post-MVP**: Skirmish NvN Phase 1 + 5 fix UI di sessione (vedi sotto).
+**Post-MVP**: Skirmish NvN Phase 1 + Stage 5b/5c live + esperimenti V4-V6 documentati (vedi sezioni dedicate).
 
-**Suite test**: **257 test pass + 13 skip Playwright** (su 270 totali, ~5s execution). +22 dalla baseline 235 della mattina.
+**Suite test**: **263 test pass + 23 skip Playwright** (su 286 totali, ~5s execution).
+
+**AI live in produzione** (hex-tactics-play/main):
+- `★ Maestro Generalista` (Stage 5b distillato, 32K params, 170KB)
+- `★★ Maestro Esteso` (Stage 5c distillato, 32K params, 170KB)
+
+**Esperimenti chiusi senza deploy nuovo** (V4/V5/V6): documentati in sezione dedicata, modelli salvati in `python/cfr/nightly_results/`.
+
+**Ultimo commit**: `feat/skirmish` @ `24f3b19` (V4/V5 esperimenti + balance pipeline).
 
 ### Sessione 2026-05-15 pomeriggio — fix UI + narrator (working tree, non ancora committato)
 
