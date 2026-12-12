@@ -392,16 +392,16 @@ Ogni tiro ha **due valori distinti, da implementare separatamente fin dall'inizi
 
 Le difese agiscono in modo diverso sulle due componenti — questa separazione è strutturale, non cosmetica.
 
-**Composizione di un attacco con arma**: i dadi del PG (1-2 d6 a scelta) sono **sempre tirati** e fanno parte della variabile; i dadi dell'arma (es. `1D6` della spada) sono **addizionali** e si sommano alla variabile; i bonus fissi del PG (+2) e dell'arma (+X) si sommano alla fissa. Anche l'**impedimento totale** del PG (somma equip) viene sottratto alla fissa.
+**Composizione di un attacco con arma**: i dadi del PG (1-2 d6 a scelta) sono **sempre tirati** e fanno parte della variabile; i dadi dell'arma (es. `1D6` della spada) sono **addizionali** e si sommano alla variabile; i bonus fissi del PG (+2) e dell'arma (+X) si sommano alla fissa. L'**impedimento totale** del PG (somma equip) si sottrae alla **parte variabile** (V2; *aggiornato 12/12/2026, D-072/B1 — prima: alla fissa*): se la variabile va sotto 0 resta 0 e il negativo diventa perdita di slancio.
 
 > **Esempio 1 — Spada (1D6+2, condizionato a Forza/Agilità)**, scelta 2 dadi PG:
 > - Variabile = 2 d6 (PG) + 1 d6 (spada) = **3 d6**
-> - Fissa = 2 (PG) + 2 (spada) − impedimento = **4 − imp**
+> - Fissa = 2 (PG) + 2 (spada) = **4**; l'impedimento si toglie alla variabile (V2)
 > - Una schivata con 2 d6 +2 (max 14) deve battere 3 d6 (max 18) → riesce ~spesso ma non sempre
 >
 > **Esempio 2 — Mazza (+9, solo fisso)**, scelta 1 dado PG:
 > - Variabile = 1 d6 (PG) — la mazza non aggiunge dadi
-> - Fissa = 2 (PG) + 9 (mazza) − impedimento = **11 − imp**
+> - Fissa = 2 (PG) + 9 (mazza) = **11**; l'impedimento si toglie alla variabile (V2)
 > - Una schivata con 2 d6 +2 (max 14) deve battere 1 d6 (max 6) → quasi sempre riesce → attacco evitato
 >
 > **Implicazione di design**: armi a fisso puro (mazza, balestra, giavellotto) hanno impatto enorme **se** non vengono schivate, ma sono molto schivabili. Armi con dadi propri (spade, archi) sono più affidabili nel passare la schivata ma con punte di danno più contenute.
@@ -415,9 +415,9 @@ Le difese agiscono in modo diverso sulle due componenti — questa separazione �
 
 ### Turno (singolo personaggio)
 
-1. **Recupero dadi azione**: ⌊(F + A + V) / 2⌋ (baseline = ⌊6/2⌋ = 3)
+1. **Recupero dadi azione**: ⌊(F + A + V) / 2⌋ (baseline = ⌊6/2⌋ = 3). Al **primo turno** della battaglia non c'è recupero: si parte dal pool iniziale (D-069).
 2. **Slancio → Impeto**: lo slancio attuale si somma a impeto
-3. **Tiro slancio**: 0-2 d6 + 2 (giocatore sceglie quanti dadi). Scegliere 0 dadi risparmia dadi azione per le azioni successive del turno, **ma** comporta uno slancio basso → impeto basso al prossimo round → si gioca più tardi nei turni successivi (trade-off temporale: più potenza ora, meno priorità dopo)
+3. **Tiro slancio**: 0-2 d6 + 2 (giocatore sceglie quanti dadi; ogni dado costa un dado azione). Con **0 dadi** lo slancio vale **2**, l'agilità (D-068). Scegliere 0 dadi risparmia dadi azione per le azioni successive del turno, **ma** comporta uno slancio basso → impeto basso al prossimo round → si gioca più tardi nei turni successivi (trade-off temporale: più potenza ora, meno priorità dopo)
 4. / 5. (ordine libero) — **Movimento**: 1° esagono gratis, ogni esagono successivo costa **1 punto slancio**
 4. / 5. (ordine libero) — **Azione** (es. attacco semplice): 1-2 d6 + 2 + bonus arma
 6. Passa al personaggio successivo
@@ -439,7 +439,7 @@ Le difese agiscono in modo diverso sulle due componenti — questa separazione �
 ### Attacco a distanza
 
 1. **Linea di vista (LoS)**: dal centro di **uno qualsiasi** dei 7 esagoni della basetta attaccante verso ognuno dei 7 esagoni del bersaglio. Numero di centri target visti = "visibilità" (range 0-7). Se 0 → non si può attaccare. Altri personaggi bloccano la LoS.
-2. **Esagono usato**: l'esagono della basetta attaccante con la **LoS migliore** (massimo numero di centri target visti). In caso di parità, scelta del giocatore.
+2. **Esagono usato**: l'esagono della basetta attaccante con la **LoS migliore** (massimo numero di centri target visti). In caso di parità lo sceglie il gioco (D-033; *aggiornato 12/12/2026, D-072/B10*).
 3. **Distanza**: contata in esagoni dall'esagono usato al più vicino degli esagoni del target.
 4. **Tiro**: `1-2 d6 + 2 + bonus_arma + visibilità − ⌊distanza / N_arma⌋ − slancio_target − impedimento`
    - `N_arma` è specifico dell'arma — vedi colonna `N` nella tabella armi.
@@ -454,6 +454,8 @@ Le difese agiscono in modo diverso sulle due componenti — questa separazione �
 ### Impedimento
 
 Ogni pezzo di equipaggiamento ha un parametro **IMPEDIMENTO** (colonna omonima nella tabella armi). L'impedimento del personaggio è la **somma** degli impedimenti di tutto l'equipaggiamento indossato/impugnato e si applica come **malus a qualunque tiro** del personaggio (sottratto dal risultato finale; va in **parte fissa**).
+
+> *Aggiornato 12/12/2026 (D-072/B1)*: dal V2 l'impedimento si sottrae alla **parte variabile** di ogni tiro (attacco, difese, tiro di slancio); il residuo negativo diventa perdita di slancio, e sotto lo 0 di impeto (D-068 per il tiro di slancio).
 
 La skill `−1 impedimento` si applica **per pezzo di equipaggiamento**:
 - **Senza specializzazione**: riduce di 1 l'impedimento di **ogni** pezzo di equip indossato/impugnato
@@ -473,9 +475,9 @@ Acquistabile più volte (cumulative). Floor a 0 per pezzo (un equip a impediment
 | Ascia 1h | 1D6+6 | +3 | 3 | Lancio 0.5m | 1 |
 | Ascia 2h | 1D6+15 | +3 | 6 | | — |
 | Lancia 2m, 1h/2h | 2D6 | +3 | 3 | Lancio 1m, Portata 2m | 2 |
-| Lancia 3m, 2h | 2D6 | +1 | 6 | Portata 3m | — |
+| Lancia 3m, 2h | 2D6+4 | +1 | 6 | Portata 3m | — |
 | Giavellotto | +6 | +1 | 3 | Lancio 1.5m, Portata 1m | 3 |
-| Arco corto | 1D6+6 | — | 3 | Distanza 1.5m | 3 |
+| Arco corto | 1D6+6 | — | 3 | Distanza 1.5m | 4 |
 | Arco lungo | 2D6+6 | — | 6 | Distanza 2.0m | 5 |
 | Balestra | +15 | — | 3 | Distanza 1.0m, Ricarica 7 | 3 |
 | Scudo piccolo | +4 | 1D6+4 | 3 | | — |
@@ -512,8 +514,7 @@ Acquistabile più volte (cumulative). Floor a 0 per pezzo (un equip a impediment
 | Portata 1m (Spada lunga, Giavellotto in CaC) | 2 |
 
 **Significato dei range** (interpretazione operativa Claude, da rivalutare se errata):
-- **Distanza**: range massimo per tiro con armi da tiro vere e proprie (archi, balestre). Oltre, non si può sparare.
-- **Lancio**: range massimo per lanciare un'arma da mischia che ha quella spec.
+- **Distanza** / **Lancio**: *aggiornato 12/12/2026 (D-072/B7)* — **nessuna gittata massima** (codice e manuale): il valore dà il divisore N del malus di distanza `⌊d/N⌋`; il tiro peggiora con la distanza ma si può sempre tentare con linea di vista.
 - **Portata**: raggio del CaC esteso — l'arma colpisce in mischia anche oltre l'esagono adiacente, fino al range indicato (la lancia 3m colpisce a 6 esagoni in mischia).
 
 ---
@@ -571,7 +572,7 @@ Personaggio "sensato" base: spende ~600-900 exp in `−1 impedimento` per azzera
 
 **~~G. Impedimento — su cosa agisce?~~** — RISOLTA: malus globale a qualunque tiro. Documentato in sezione "Impedimento".
 
-**~~H. Esagono di partenza per distanza ranged~~** — RISOLTA: l'esagono con LoS migliore (parità → scelta giocatore). Documentato in "Attacco a distanza".
+**~~H. Esagono di partenza per distanza ranged~~** — RISOLTA: l'esagono con LoS migliore (parità → automatica, D-033). Documentato in "Attacco a distanza".
 
 **~~I. Divisore `N_arma` per ranged~~** — RISOLTA: aggiunta colonna `N` in tabella armi con valori di prima draft proposti da Claude. Da rifinire con playtest.
 
@@ -628,7 +629,7 @@ Eredita le 10 regole del CLAUDE.md di workspace (`/Users/flaviacasini/claude-bot
 
 **Idea**: ogni arma da mischia "minaccia" la zona attorno al difensore entro la propria reach. Chi vuole muoversi in zona deve "battere" l'asta del difensore.
 
-**Trigger**: il movimento di un'unità si decompone in **singoli esagoni**. Per ogni esagono che l'attaccante vuole occupare, se l'esagono è entro `reach` di un difensore eligibile, scatta un'asta.
+**Trigger**: il movimento di un'unità si decompone in **singoli esagoni**. Per ogni esagono che l'attaccante vuole occupare, se la basetta che vi arriverebbe è entro `reach` dalla basetta di un difensore eligibile (**distanza basetta-basetta**, come per gli attacchi — D-061, 12/12/2026; prima centro-centro, e con portata 1-2 l'asta non scattava mai), scatta un'asta.
 
 **Difensore eligibile**:
 - Vivo (HP > 0)
@@ -687,7 +688,7 @@ Razionale: rende la pesante "specialista" — chi vuole usarla deve investire sk
 - Damage netto medio = ~5-7 (vs RD media 6) → quasi sempre 0 dmg
 - Winrate empirico in 500 partite v13: **0.23** (peggiore di tutti i 12 weapons)
 
-**Fix proposto** (NON ancora applicato):
+**Fix applicato** (+4 al fisso: codice e manuale; *CLAUDE.md allineato il 12/12/2026, D-072/B5*):
 - Aggiungere `+4` al fisso ATK → `2D6 +4` (porta fissa totale a 0, damage netto medio ~10)
 - Oppure ridurre IMP a 4
 - Da decidere insieme
@@ -724,7 +725,7 @@ Razionale: rende la pesante "specialista" — chi vuole usarla deve investire sk
 
 - ~~E. Aumentare `ranged_divisor`~~: math regge, niente tweak.
 - ~~B. Modificare mazza~~: design OK, era problema policy RL.
-- ~~F. Abilità speciali tank (carica/sprint)~~: tank deve restare semplice.
+- ~~F. Abilità speciali tank (carica/sprint)~~: tank deve restare semplice. *Superato (12/12/2026, D-072/B8)*: la **carica** vale per tutti (manuale 12.1 e codice), tank compreso.
 
 ### M-7. Skill ceiling osservato
 

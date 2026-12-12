@@ -136,7 +136,7 @@
 ## D-012 — Numeri "N_arma" per malus distanza ranged: prima draft Claude
 
 - **Data**: 2026-04-29
-- **Stato**: ACTIVE (tuning aperto)
+- **Stato**: SUPERSEDED in parte da D-072 (B4: arco corto N=4, come codice e manuale)
 - **Contesto**: Valerio ha delegato a Claude la prima proposta di valori per la colonna `N` della tabella armi.
 - **Decisione**: valori proposti: Pugnale=1, Ascia 1h=1, Lancia 2m=2, Giavellotto=3, Arco corto=3, Arco lungo=5, Balestra=3.
 - **Razionale**: armi specializzate per la distanza (archi) decadono meno; armi da lancio improvvisato (pugnale, ascia) decadono molto.
@@ -198,7 +198,7 @@
 ## D-017 — Impedimento: malus globale a tutti i tiri, somma equip
 
 - **Data**: 2026-04-29
-- **Stato**: ACTIVE
+- **Stato**: SUPERSEDED da V2 + D-072 (B1: l'impedimento si sottrae alla parte VARIABILE, non alla fissa)
 - **Contesto**: ambiguità iniziale.
 - **Decisione**: ogni equip ha valore IMPEDIMENTO; il totale del PG è la somma degli equip indossati/impugnati; si applica come malus a **qualunque tiro** del PG (in parte fissa, sottratto al risultato).
 - **Razionale**: chiarito da Valerio.
@@ -477,7 +477,7 @@
 ## D-039 — Ricarica balestra: tiro abilità Forza vs difficoltà 7 (non turni di cooldown)
 
 - **Data**: 2026-04-29
-- **Stato**: ACTIVE
+- **Stato**: SUPERSEDED da D-057 (ricarica pagando slancio, la balestra parte scarica) — registrato in D-072 (B6)
 - **Contesto**: la `TAB_armi.docx` indica per la balestra "Distanza 1.0m, Ricarica 7". Inizialmente interpretato come "7 turni di cooldown" — interpretazione errata (vedi audit).
 - **Decisione corretta** (Valerio): la "Ricarica 7" è la **difficoltà di un tiro di abilità** richiesto per ricaricare l'arma dopo lo sparo.
   - Stat: **Forza**
@@ -834,6 +834,127 @@ Tentativi di fine-tuning self-play del C model (17K params) per recuperare gap v
 - **Combinazione**: ≈ neutro
 
 **Lesson**: il bottleneck dei modelli leggeri è la **capacità** (params), non l'algoritmo. Per veri miglioramenti serve un teacher esterno migliore (Sprint 3 — Deep CFR team-aware su skirmish).
+
+---
+
+## D-061 — Zona di controllo: distanza basetta-basetta (A1)
+
+- **Data**: 2026-12-12
+- **Stato**: ACTIVE
+- **Contesto**: audit del 12/12: `checkThreatZone` misurava la portata da centro a centro. Due basette da 7 non stanno a meno di 3 di centro, quindi con portata 1-2 (pugnale, spada, mazza, asce, spada lunga, giavellotto) l'asta non scattava mai; gli attacchi invece usano `baseDistance`. M-1 vuole l'asta per tutte le armi con reach ≥ 1.
+- **Decisione** (Valerio): l'asta scatta se la basetta che arriverebbe nell'esagono è entro `reach` dalla basetta del difensore (stessa metrica degli attacchi).
+- **Conseguenze**: aste frequenti con ogni arma da mischia. Le AI addestrate non le avevano viste (vedi CHANGELOG-REGOLE.md per la misura). BattleScene evidenzia la zona per tutte le armi con reach ≥ 1.
+
+---
+
+## D-062 — Niente asta con slancio < 1 (A2)
+
+- **Data**: 2026-12-12
+- **Stato**: ACTIVE
+- **Contesto**: D-052 punto 4 («QUIT implicito») non era implementato: l'asta si apriva e chi muoveva finiva a slancio −1.
+- **Decisione**: se chi muove ha slancio < 1, l'asta non si apre: il movimento si ferma davanti alla zona, senza spese.
+
+---
+
+## D-063 — Trasferimento impeto→slancio: tetto prima del trasferimento anche per l'AI (A3)
+
+- **Data**: 2026-12-12
+- **Stato**: ACTIVE
+- **Contesto**: il percorso atomico (AI, `impetoToSlancio`) trasferiva prima di applicare il tetto dinamico dell'impeto (hp + impeto iniziale); il percorso umano (D-056) il contrario. Sopra il tetto all'AI il trasferimento costava meno (stessi dati: impeto 31 contro 26).
+- **Decisione**: in `applyTurnStart` il tetto si applica prima del trasferimento: stessi numeri nei due percorsi.
+
+---
+
+## D-064 — Il motore impone dadi e validità dell'attacco; armi a 2 mani fino a 3 dadi (A4, A5, A6)
+
+- **Data**: 2026-12-12
+- **Stato**: ACTIVE
+- **Contesto**: il reducer non aveva un tetto dei dadi (accettava 5 dadi in attacco, difese con 0 dadi azione = parata gratis) e non validava `DECLARE_ATTACK` (portata, arma impugnata, arma carica, bersaglio alleato): lo facevano solo le UI. Il +1 dado per le armi a 2 mani del manuale (cap. 6) esisteva solo in `ai/legalMoves.ts`.
+- **Decisione** (Valerio: «due mani fino a 3 dadi»):
+  - dadi d'attacco ridotti al tetto `min(dadi azione, 2 + skill «+1 dado max» + 1 se il modo è a 2 mani)` (`attackDiceCap`);
+  - difesa: tra 1 e `min(dadi azione, 2 + skill + 1 se si para con un'arma che ha un modo a 2 mani)` (`defenseDiceCap`); con tetto 0 la difesa diventa «nessuna»;
+  - `DECLARE_ATTACK` rifiutato se: bersaglio alleato, arma non impugnata, modo inesistente, fuori portata (basetta-basetta; scudo: 1), tiro a distanza non possibile (`canFireRanged`: arma scarica, niente linea di vista…).
+- **Conseguenze**: BattleScene usa gli stessi tetti esportati dal reducer.
+
+---
+
+## D-065 — Scelte private: l'AI che difende non legge i dadi d'attacco (A7)
+
+- **Data**: 2026-12-12
+- **Stato**: ACTIVE
+- **Contesto**: `basicAi.aiDecideDefense` e `utilityAi` leggevano `pendingAction.attackerDice`, contro D-015 (scelte simultanee e private). Le AI MLP no (`enforceSimultaneousPrivacy` attivo).
+- **Decisione**: stima pubblica `min(2, dadi azione dell'attaccante)` (i dadi si scalano solo al resolve).
+
+---
+
+## D-066 — Colpo di scudo (A8)
+
+- **Data**: 2026-12-12
+- **Stato**: ACTIVE (supera la parte di D-051 «non consentito in posizione difensiva»)
+- **Contesto**: il colpo di scudo usava il valore di parata (pesante +12) invece di `attackFixedBonus` (+8), pagava la carica senza sommarla, ignorava la posizione difensiva del bersaglio e, con attaccante in posizione difensiva, rompeva il resolve (eccezione «Weapon … not found»).
+- **Decisione** (Valerio): valore d'attacco dello scudo + carica; la posizione difensiva del bersaglio conta come per ogni colpo in mischia (D-067); **colpire con lo scudo dalla posizione difensiva è ammesso e fa uscire dalla posizione**.
+
+---
+
+## D-067 — Posizione difensiva: parare la fa cadere, lo scudo riduce il danno (A11)
+
+- **Data**: 2026-12-12
+- **Stato**: ACTIVE
+- **Contesto**: in posizione difensiva la parata restava permessa senza conseguenze e il bonus dello scudo (parata × 2) si toglieva al tiro d'attacco.
+- **Decisione** (Valerio: «parare leva la posizione e riduce il danno»): in mischia il bonus dello scudo in posizione è una **riduzione del danno** (sommata all'armatura); chi **para** dalla posizione difensiva ne esce (e per quel colpo niente riduzione dello scudo). A distanza resta al tiro (D-042/D-043: il tiro è il danno).
+
+---
+
+## D-068 — Tiro di slancio: 0 dadi = 2; residuo dell'impedimento (A9, A12)
+
+- **Data**: 2026-12-12
+- **Stato**: ACTIVE
+- **Contesto**: con 0 dadi lo slancio era 0 (le regole scritte dicono «0-2 d6 + 2»); il residuo negativo dell'impedimento era ignorato solo nel tiro di slancio (manuale cap. 10: vale per ogni tiro).
+- **Decisione** (Valerio, A12: «è 2 perché è l'agilità»): con 0 dadi lo slancio vale `BASE_PG_FIXED` = 2, senza tiro (quindi senza impedimento). Con 1+ dadi il residuo negativo dell'impedimento si toglie allo slancio, e sotto lo 0 all'impeto (anche nel tiro iniziale del round 0).
+
+---
+
+## D-069 — Primo turno senza recupero dadi (A10)
+
+- **Data**: 2026-12-12
+- **Stato**: ACTIVE (documenta una regola già nel codice, `turn.ts`)
+- **Decisione**: al primo turno della battaglia non si recuperano dadi azione: si parte dal pool iniziale.
+
+---
+
+## D-070 — Vittoria immediata (A13)
+
+- **Data**: 2026-12-12
+- **Stato**: ACTIVE
+- **Contesto**: la vittoria si controllava solo a fine round: i sopravvissuti giocavano i turni rimasti.
+- **Decisione**: dopo ogni colpo, se una fazione è tutta a terra la partita finisce subito (`game-over`).
+
+---
+
+## D-071 — AI base: modo d'attacco migliore (A14)
+
+- **Data**: 2026-12-12
+- **Stato**: ACTIVE
+- **Contesto**: `basicAi` usava sempre il modo 0: lo Spadaccino (spada lunga, preset «a 2 mani») attaccava a 1 mano (+2) invece che a 2 (+6).
+- **Decisione**: `bestAttackModeIdx` — il modo col valore atteso più alto (dadi arma × 3,5 + fisso).
+
+---
+
+## D-072 — Allineamento documenti: vale la versione del codice (B1-B10)
+
+- **Data**: 2026-12-12
+- **Stato**: ACTIVE
+- **Decisione** (Valerio): dove i documenti si contraddicono vale la versione già implementata; documenti aggiornati di conseguenza.
+  - **B1** impedimento sulla parte variabile (V2), non sulla fissa (D-017 superata);
+  - **B2** asta: D-052 (parità al difensore, chi passa paga 1 + puntata, puntata 0..slancio−1) — manuale 12.3 e testi di BattleScene corretti;
+  - **B3** trasferimento: D-056 (tetto reale dopo il tiro) — manuale cap. 4 corretto;
+  - **B4** arco corto N=4 (D-012 superata in parte);
+  - **B5** lancia 3m: +4 al fisso applicato (CLAUDE.md M-3 aggiornato);
+  - **B6** balestra: D-057 (ricarica pagando slancio, parte scarica; D-039 superata);
+  - **B7** nessuna gittata massima: Distanza/Lancio danno il divisore del malus;
+  - **B8** carica per tutti, tank compreso (CLAUDE.md M-6 aggiornato);
+  - **B9** schivata in parità: schivato (residuo ≤ 0) — manuale corretto;
+  - **B10** esagono di tiro a parità di visuale: automatico (D-033).
 
 ---
 

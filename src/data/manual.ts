@@ -103,7 +103,7 @@ export const MANUAL: ManualChapter[] = [
         items: [
           'Recovery dadi azione: recuperi ⌊(F+A+V)/2⌋ dadi (baseline = 3). Cap totale 9.',
           'Slancio → impeto: il tuo slancio attuale si somma all\'impeto.',
-          'Tiro slancio: scegli quanti dadi tirare (0, 1 o 2). Il risultato sostituisce il tuo slancio.',
+          'Tiro slancio: scegli quanti dadi tirare (0, 1 o 2; ognuno costa un dado azione). Il risultato sostituisce il tuo slancio. Con 0 dadi lo slancio vale 2: la tua agilità (D-068).',
           'Movimento e azione (in qualunque ordine): muoviti spendendo slancio, e/o esegui un\'azione.',
           'Fine turno: passa al successivo.',
         ],
@@ -145,7 +145,7 @@ export const MANUAL: ManualChapter[] = [
       },
       {
         type: 'p',
-        text: 'Trade-off: tirare 2 dadi slancio costa 2 dadi azione, ma garantisce mobilità + impeto futuro. Tirare 0 non costa niente, ma resti immobile e giochi tardi nel round seguente.',
+        text: 'Trade-off: tirare 2 dadi slancio costa 2 dadi azione, ma garantisce mobilità + impeto futuro. Tirare 0 non costa dadi e ti lascia 2 di slancio (l\'agilità): ti muovi poco e giochi più tardi nel round seguente.',
       },
       { type: 'subheading', text: 'Impeto (timing)' },
       {
@@ -173,18 +173,16 @@ export const MANUAL: ManualChapter[] = [
       {
         type: 'list',
         items: [
-          'Cap massimo trasferibile: min(impeto attuale, max tiro slancio possibile).',
-          'Lo slider in-game mostra solo il cap GARANTITO (anche col tiro più fortunato, il transfer rientra completamente).',
-          'Il reducer fa clamp finale automatico: se metti più del fattibile post-tiro, viene tagliato silenziosamente.',
+          'Prima tiri, poi scegli: vedi lo slancio vero e decidi quanto impeto spostare (D-056).',
+          'Massimo trasferibile: min(impeto attuale, tiro slancio massimo possibile − slancio appena tirato). Il tetto mostrato è esattamente quello applicato.',
         ],
       },
       {
         type: 'example',
         title: 'Esempio',
         lines: [
-          'Spadaccino con impeto 14, slancio 0. Sceglie 1 dado slancio → tira al massimo 8.',
-          'Cap garantito = min(14, 14−8) = 6. Lo slider mostra max 6.',
-          'Sceglie transfer 6: impeto 14→8, slancio passa al post-tiro+6.',
+          'Impeto 14. Il tiro di slancio dà 6; il massimo teorico del tuo tiro è 9.',
+          'Puoi spostare fino a min(14, 9 − 6) = 3: impeto 14 → 11, slancio 6 → 9.',
         ],
       },
     ],
@@ -237,7 +235,7 @@ export const MANUAL: ManualChapter[] = [
       {
         type: 'list',
         items: [
-          'Schivata: confronta la VARIABILE attaccante (post-imp). Se la schivata è MAGGIORE della variabile, l\'attacco è completamente NEGATO (tutto, anche la fissa).',
+          'Schivata: confronta la VARIABILE attaccante (post-imp). Se la schivata è MAGGIORE O UGUALE alla variabile, l\'attacco è completamente NEGATO (tutto, anche la fissa): a parità vince chi difende.',
           'Schivata: se è MINORE, la differenza (variabile − schivata) si somma alla fissa attaccante e produce il danno residuo.',
           'Parata: morde il TOTALE attaccante (variabile + fissa). Se la parata batte il totale, l\'attacco è bloccato.',
         ],
@@ -621,6 +619,9 @@ export const MANUAL: ManualChapter[] = [
           'Se hai uno scudo in offhand, durante choosing-action puoi attivare la posizione difensiva (azione gratuita, max 1 toggle/turno).',
           'In stance: lo scudo aggiunge 2× il suo bonus parry alla riduzione danno passiva (CaC e ranged). L\'impedimento dello scudo raddoppia.',
           'Disattivi la stance con un altro toggle.',
+          'In mischia il bonus dello scudo in stance è RIDUZIONE DEL DANNO (si somma all\'armatura), non un malus al tiro avversario (D-067).',
+          'Se PARI mentre sei in stance, la stance cade: la parata attiva sostituisce il muro (per quel colpo niente riduzione dello scudo) (D-067).',
+          'Puoi colpire con lo scudo anche in stance (+ valore d\'attacco dello scudo: piccolo +4, medio +8, pesante +8, più la carica): colpendo esci dalla stance (D-066).',
         ],
       },
       { type: 'p', text: 'Trade-off: l\'imp dello scudo raddoppiato erode tutti i tuoi tiri. La stance è una scelta strategica per turno, non un default.' },
@@ -632,10 +633,11 @@ export const MANUAL: ManualChapter[] = [
       {
         type: 'list',
         items: [
-          'Trigger: ogni esagono che il mover vuole occupare, se è entro reach di un nemico vivo con slancio > 0 e un\'arma melee equipaggiata, scatta un\'asta separata.',
-          'Tu (mover) e il difensore scegliete simultaneamente in privato una puntata in slancio (0..slancio attuale).',
-          'bid_atk ≥ bid_def → tu passi l\'esagono (parità → atk vince). Altrimenti il movimento si ferma all\'esagono precedente.',
-          'Entrambi pagano la propria puntata in slancio, indipendentemente da chi vince.',
+          'Trigger: per ogni esagono che il mover vuole occupare, se la sua basetta arriverebbe entro reach dalla basetta di un nemico vivo con slancio > 0 e un\'arma melee, scatta un\'asta separata (distanza basetta-basetta, come per gli attacchi — D-061).',
+          'Se hai slancio < 1 l\'asta non si apre: il movimento si ferma lì, senza spese (D-062).',
+          'Tu (mover) e il difensore scegliete in privato una puntata in slancio: tu da 0 a slancio−1 (1 resta per il passo), il difensore da 0 al suo slancio.',
+          'bid_atk > bid_def → passi l\'esagono; a parità vince il difensore (D-052). Altrimenti il movimento si ferma all\'esagono precedente.',
+          'Tu paghi 1 slancio (il passo) + la tua puntata; il difensore paga la sua; sempre, chiunque vinca.',
         ],
       },
       { type: 'subheading', text: 'Reach delle armi (V2: TUTTE le melee triggerano)' },
@@ -644,7 +646,7 @@ export const MANUAL: ManualChapter[] = [
         headers: ['Arma', 'Reach hex', 'Note'],
         rows: [
           ['Disarmato (mani vuote)', '0', 'NIENTE asta — solo contatto basetta'],
-          ['Pugnale, spada, mazza, ascia 1h, ascia 2h', '1', '0.5m — asta sì, area = 6 esagoni'],
+          ['Pugnale, spada, mazza, ascia 1h, ascia 2h', '1', '0.5m — asta quando le basette arrivano a contatto'],
           ['Spada lunga (1h e 2h), giavellotto', '2', '1.0m — area più ampia'],
           ['Lancia 2m', '4', '2.0m — area dominante'],
           ['Lancia 3m', '6', '3.0m — area enorme'],
