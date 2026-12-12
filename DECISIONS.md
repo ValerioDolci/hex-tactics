@@ -893,6 +893,7 @@ Tentativi di fine-tuning self-play del C model (17K params) per recuperare gap v
 - **Stato**: ACTIVE (supera la parte di D-051 «non consentito in posizione difensiva»)
 - **Contesto**: il colpo di scudo usava il valore di parata (pesante +12) invece di `attackFixedBonus` (+8), pagava la carica senza sommarla, ignorava la posizione difensiva del bersaglio e, con attaccante in posizione difensiva, rompeva il resolve (eccezione «Weapon … not found»).
 - **Decisione** (Valerio): valore d'attacco dello scudo + carica; la posizione difensiva del bersaglio conta come per ogni colpo in mischia (D-067); **colpire con lo scudo dalla posizione difensiva è ammesso e fa uscire dalla posizione**.
+- **Confermato** (Valerio, 12/12): dalla posizione difensiva si esce solo in tre modi: colpendo con lo scudo, parando (D-067), o di proposito (toggle). Gli attacchi con l'arma non la fanno cadere.
 
 ---
 
@@ -955,6 +956,16 @@ Tentativi di fine-tuning self-play del C model (17K params) per recuperare gap v
   - **B8** carica per tutti, tank compreso (CLAUDE.md M-6 aggiornato);
   - **B9** schivata in parità: schivato (residuo ≤ 0) — manuale corretto;
   - **B10** esagono di tiro a parità di visuale: automatico (D-033).
+
+---
+
+## D-073 — Niente riaddestramento: per il gioco web bastano AI deterministiche
+
+- **Data**: 2026-12-12
+- **Stato**: ACTIVE
+- **Contesto**: con le regole D-061…D-072 le AI MLP addestrate rendono 5-6 punti in meno contro l'euristica (vedi CHANGELOG-REGOLE.md).
+- **Decisione** (Valerio): non si riaddestra. Per giocare sul web (front-end 3D) bastano regole deterministiche ben fatte per i vari personaggi (AI euristica); il 3D era per una grafica decente e per provare.
+- **Conseguenze**: i modelli MLP restano quelli addestrati sulle regole precedenti; il 3D usa `basicAi`.
 
 ---
 

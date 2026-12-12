@@ -18,7 +18,10 @@ bash scripts/deploy_pages.sh "rollback to pre-skirmish baseline"
 |---|---|---|
 | `main` | `a8d05e6` | legacy pre-codex |
 | `design/codex-tacticus` | `6189209` | base stabile pre-skirmish, 1v1 OK |
-| `feat/skirmish` (live) | `440904c` | Skirmish Phase 1 + 5 bug fix AI + refactor cleanup |
+| `feat/skirmish` (live) | ramo + `regole/audit-2026-12` | dal 12/12/2026: regole corrette D-061…D-073 (vedi CHANGELOG-REGOLE.md) |
+| `feat/skirmish` pre-regole | `b838922` | ultimo commit con le regole precedenti al 12/12/2026 |
+
+**Rollback alle regole precedenti al 12/12/2026**: `git checkout b838922`, poi build SINGLEFILE e deploy come sopra.
 
 **Cherry-pick consigliato se vuoi solo i bug fix AI senza skirmish**:
 ```bash

@@ -4,7 +4,7 @@ Ogni modifica al motore delle regole (`src/core`), alle AI o ai testi delle rego
 Le decisioni complete stanno in `DECISIONS.md`; l'audit che le ha originate in
 `../hex-tactics-3d/docs/2026-12-12_audit-regole-core.md`.
 
-## 2026-12-12 — Correzioni dall'audit «core vs regole scritte» (ramo `regole/audit-2026-12`)
+## 2026-12-12 — Correzioni dall'audit «core vs regole scritte» (ramo `regole/audit-2026-12`, unito in `feat/skirmish` e pubblicato)
 
 Decise da Valerio il 12/12/2026 (tutte le proposte, con varianti su A8, A11, A12).
 
@@ -17,7 +17,7 @@ Decise da Valerio il 12/12/2026 (tutte le proposte, con varianti su A8, A11, A12
 | A5 | D-064 | `DECLARE_ATTACK` rifiutato per alleato, arma non impugnata, modo inesistente, fuori portata, tiro a distanza impossibile | `core/reducer.ts` `doDeclareAttack` |
 | A6 | D-064 | Armi a 2 mani: fino a 3 dadi PG in attacco (modo a 2 mani) e in parata (arma con un modo a 2 mani) | `core/reducer.ts`; BattleScene usa i tetti del reducer |
 | A7 | D-065 | `basicAi` e `utilityAi` non leggono più i dadi d'attacco privati (stima `min(2, dadi azione)`) | `ai/basicAi.ts`, `ai/utilityAi.ts` |
-| A8 | D-066 | Colpo di scudo: `attackFixedBonus` (non la parata), somma la carica, ammesso in posizione difensiva e ne fa uscire (prima: eccezione) | `core/combat.ts` `composeShieldAttackRoll`, `core/reducer.ts`; BattleScene |
+| A8 | D-066 | Colpo di scudo: `attackFixedBonus` (non la parata), somma la carica, ammesso in posizione difensiva e ne fa uscire (prima: eccezione). Dalla difensiva si esce solo così, parando o di proposito (confermato) | `core/combat.ts` `composeShieldAttackRoll`, `core/reducer.ts`; BattleScene |
 | A9 | D-068 | Tiro di slancio: il residuo negativo dell'impedimento toglie slancio (sotto 0: impeto), anche nel round 0 | `core/turn.ts` |
 | A10 | D-069 | Documentato: primo turno senza recupero dadi (già nel codice) | `DECISIONS.md`, `CLAUDE.md` |
 | A11 | D-067 | Posizione difensiva: in mischia lo scudo (parata × 2) riduce il DANNO; parare dalla posizione la fa cadere | `core/combat.ts` `applyDamageWithArmor`, `core/reducer.ts`; BattleScene |
@@ -39,4 +39,4 @@ Altro nello stesso ramo:
   - `hard-lite` 37,5% → 32,1%
   - `skirmish` 81,3% → 76,0%
 
-  Tutte perdono 5-6 punti. L'euristica di riferimento però è cambiata anch'essa (A14 la rafforza, A7 le toglie l'informazione privata) e le reti non hanno mai visto aste frequenti (A1). Da valutare il riaddestramento. I modelli NvN 5b/5c non sono misurati qui.
+  Tutte perdono 5-6 punti. **Decisione (D-073): niente riaddestramento**; per il gioco web bastano AI deterministiche. L'euristica di riferimento però è cambiata anch'essa (A14 la rafforza, A7 le toglie l'informazione privata) e le reti non hanno mai visto aste frequenti (A1). Da valutare il riaddestramento. I modelli NvN 5b/5c non sono misurati qui.
