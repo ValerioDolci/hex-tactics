@@ -25,14 +25,18 @@ import {
   resolveNoDefense,
   applyDamageWithArmor,
 } from './combat';
-import { computeLoS, composeRangedAttackRoll } from './ranged';
+import { canFireRanged, computeLoS, composeRangedAttackRoll } from './ranged';
 import { rollTotal, variableSum, makeRoll } from './dice';
 import { getWeapon } from '@data/weapons';
 import {
   countFlatBonuses,
   countForcedExtraDice,
+  countMaxDiceExtra,
   getActualDiceCount,
   getImpedimentTotal,
+  makeAttackContext,
+  makeDodgeContext,
+  makeParryContext,
 } from './stats';
 import { BASE_PG_FIXED } from './combat';
 
@@ -246,7 +250,9 @@ function checkThreatZone(state: GameState, moverId: string, targetHex: { q: numb
     if (!w || !w.range || w.range.reach == null) continue;
     // V2: rimosso check reach >= 4. Ora ogni reach >= 1 (qualunque arma melee) triggera asta.
     if (w.range.reach < 1) continue;
-    const d = hexDistance(other.position, targetHex);
+    // D-061 (A1): distanza basetta-basetta, come per gli attacchi (prima centro-centro: con
+    // portata 1-2 l'asta non scattava mai, perché due basette non stanno a meno di 3 di centro).
+    const d = baseDistance(other.position, targetHex);
     if (d <= w.range.reach) {
       candidates.push({ id: other.id, reach: w.range.reach });
     }
@@ -272,6 +278,12 @@ function advanceMovement(state: GameState): GameState {
     // Verifica se contestato
     const defenderId = checkThreatZone(state, mip.unitId, nextHex);
     if (defenderId !== null) {
+      // D-062 (A2, D-052 punto 4): con slancio < 1 l'asta non si apre: il movimento si ferma senza spese.
+      if (unit.slancio < 1) {
+        const blocker = state.units[defenderId];
+        return appendLog({ ...state, moveInProgress: undefined },
+          `${unit.name}: fermo davanti alla zona di controllo di ${blocker ? blocker.name : defenderId} (slancio < 1, niente asta)`);
+      }
       const newMip: MoveInProgress = {
         ...mip,
         contestedHexIdx: mip.currentIdx,
@@ -405,6 +417,28 @@ function doDeclareAttack(state: GameState, e: EventDeclareAttack): GameState {
     }
   }
 
+  // D-064 (A5): il motore valida l'attacco (prima lo facevano solo le UI).
+  if (target.faction === attacker.faction) {
+    return rejectEvent(state, 'DECLARE_ATTACK', `${target.name} è un alleato`);
+  }
+  if (e.weaponId !== attacker.weapon && e.weaponId !== attacker.offhand) {
+    return rejectEvent(state, 'DECLARE_ATTACK', `${e.weaponId} non è impugnata da ${attacker.name}`);
+  }
+  const declWeapon = getWeapon(e.weaponId);
+  const declShield = getShield(e.weaponId);
+  if (declWeapon && !declWeapon.attackModes[e.attackModeIdx]) {
+    return rejectEvent(state, 'DECLARE_ATTACK', `modo d'attacco ${e.attackModeIdx} inesistente per ${declWeapon.name}`);
+  }
+  if (e.isRanged === true) {
+    const can = canFireRanged(attacker, target, e.weaponId, state.units);
+    if (!can.ok) return rejectEvent(state, 'DECLARE_ATTACK', `tiro a distanza impossibile: ${can.reason ?? 'motivo ignoto'}`);
+  } else {
+    const reach = declShield ? 1 : declWeapon?.range?.reach;
+    if (reach == null) return rejectEvent(state, 'DECLARE_ATTACK', `${e.weaponId} non colpisce in mischia`);
+    const dist = baseDistance(attacker.position, target.position);
+    if (dist > reach) return rejectEvent(state, 'DECLARE_ATTACK', `fuori portata (${dist} > ${reach})`);
+  }
+
   const pending: PendingAction = {
     attackerId: e.attackerId,
     targetId: e.targetId,
@@ -453,6 +487,42 @@ function deltaDistanceForCarica(attacker: Unit, target: Unit): number {
   return Math.max(0, dStart - dNow);
 }
 
+/**
+ * D-064 (A4, A6): tetto dei dadi PG d'attacco = min(dadi azione, 2 + skill «+1 dado max»
+ * + 1 se il modo è a 2 mani — manuale cap. 6).
+ */
+export function attackDiceCap(unit: Unit, weaponId: string, modeIdx: number, chosenStat?: PendingAction['chosenStat']): number {
+  const w = getWeapon(weaponId);
+  const sh = getShield(weaponId);
+  if (w) {
+    const m = w.attackModes[modeIdx];
+    const stat = chosenStat ?? (m && m.stat !== 'either' ? m.stat : undefined);
+    const ctx = makeAttackContext(w.id, w.category, stat);
+    return Math.min(unit.dadiAzione, 2 + countMaxDiceExtra(unit.skills, ctx) + (m?.isTwoHanded ? 1 : 0));
+  }
+  if (sh) return Math.min(unit.dadiAzione, 2 + countMaxDiceExtra(unit.skills, makeAttackContext(sh.id, sh.category)));
+  return Math.min(unit.dadiAzione, 2);
+}
+
+/**
+ * D-064 (A4, A6): tetto dei dadi PG di difesa; 0 = niente difesa attiva possibile.
+ * Parata con un'arma che ha un modo a 2 mani: +1 (manuale cap. 6, come ai/legalMoves.ts).
+ */
+export function defenseDiceCap(unit: Unit, type: 'parry' | 'dodge' | 'none', parryWith?: 'weapon' | 'offhand'): number {
+  if (type === 'none') return 0;
+  if (type === 'dodge') return Math.min(unit.dadiAzione, 2 + countMaxDiceExtra(unit.skills, makeDodgeContext()));
+  const itemId = (parryWith ?? 'weapon') === 'weapon' ? unit.weapon : unit.offhand;
+  if (!itemId) return 0;
+  const w = getWeapon(itemId);
+  const sh = getShield(itemId);
+  if (w && w.parry !== null) {
+    const twoHanded = (parryWith ?? 'weapon') === 'weapon' && w.attackModes.some((m) => m.isTwoHanded);
+    return Math.min(unit.dadiAzione, 2 + countMaxDiceExtra(unit.skills, makeParryContext(w.id, w.category)) + (twoHanded ? 1 : 0));
+  }
+  if (sh) return Math.min(unit.dadiAzione, 2 + countMaxDiceExtra(unit.skills, makeParryContext(sh.id, sh.category)));
+  return 0;
+}
+
 function doChooseAttackerDice(state: GameState, diceN: number): GameState {
   const reject = ensurePhase(state, 'CHOOSE_ATTACKER_DICE', ['declaring-attack']);
   if (reject) return reject;
@@ -462,18 +532,17 @@ function doChooseAttackerDice(state: GameState, diceN: number): GameState {
   if (diceN < 1) {
     return rejectEvent(state, 'CHOOSE_ATTACKER_DICE', `diceN < 1 (minimo 1 dado per attaccare)`);
   }
+  const pa0 = state.pendingAction;
+  const atk = state.units[pa0.attackerId];
+  const cap = atk ? attackDiceCap(atk, pa0.weaponId, pa0.attackModeIdx, pa0.chosenStat) : diceN;
+  if (cap < 1) return rejectEvent(state, 'CHOOSE_ATTACKER_DICE', 'nessun dado azione disponibile');
+  const chosen = Math.min(diceN, cap);
+  const base = chosen < diceN ? appendLog(state, `[regole] dadi d'attacco ridotti da ${diceN} a ${chosen} (tetto)`) : state;
   // Per attacchi ranged, salta lo step di scelta difensiva (D-032).
-  if (state.pendingAction.isRanged) {
-    return {
-      ...state,
-      phase: 'resolving',
-      pendingAction: { ...state.pendingAction, attackerDice: diceN },
-    };
-  }
   return {
-    ...state,
-    phase: 'awaiting-defense',
-    pendingAction: { ...state.pendingAction, attackerDice: diceN },
+    ...base,
+    phase: pa0.isRanged ? 'resolving' : 'awaiting-defense',
+    pendingAction: { ...pa0, attackerDice: chosen },
   };
 }
 
@@ -489,15 +558,29 @@ function doChooseDefense(
   if (e.diceN < 0) {
     return rejectEvent(state, 'CHOOSE_DEFENSE', `diceN negativo (${e.diceN})`);
   }
+  // D-064 (A4): niente difesa attiva senza dadi; dadi tra 1 e il tetto (anche +1 per armi a 2 mani).
+  const defender = state.units[state.pendingAction.targetId];
+  let type = e.defenseType;
+  let diceN = 0;
+  let base = state;
+  if (type !== 'none' && defender) {
+    const cap = defenseDiceCap(defender, type, e.parryWith);
+    if (cap < 1) {
+      base = appendLog(state, `[regole] ${defender.name}: niente difesa attiva possibile (0 dadi o oggetto non adatto)`);
+      type = 'none';
+    } else {
+      diceN = Math.max(1, Math.min(e.diceN, cap));
+    }
+  }
   return {
-    ...state,
+    ...base,
     phase: 'resolving',
     pendingAction: {
       ...state.pendingAction,
       defense: {
-        type: e.defenseType,
-        diceN: e.diceN,
-        parryWith: e.parryWith,
+        type,
+        diceN,
+        parryWith: type === 'parry' ? e.parryWith : undefined,
       },
     },
   };
@@ -545,9 +628,8 @@ function doResolveCombat(state: GameState): GameState {
     // D-051: se weaponId è uno SCUDO (offhand), usa composeShieldAttackRoll
     const shieldAttack = getShield(pa.weaponId);
     if (shieldAttack) {
-      const shRoll = composeShieldAttackRoll(attacker, pa.weaponId, pa.attackerDice, rng);
-      attRoll = shRoll ?? composeAttackRoll(attacker, pa.weaponId, pa.attackModeIdx, pa.chosenStat, pa.attackerDice, rng,
-        { target, caricaAmount: pa.caricaAmount ?? 0 });
+      // D-066 (A8): valore d'attacco dello scudo + carica; ammesso anche in posizione difensiva.
+      attRoll = composeShieldAttackRoll(attacker, pa.weaponId, pa.attackerDice, rng, { caricaAmount: pa.caricaAmount ?? 0 })!;
     } else {
       attRoll = composeAttackRoll(attacker, pa.weaponId, pa.attackModeIdx, pa.chosenStat, pa.attackerDice, rng,
         { target, caricaAmount: pa.caricaAmount ?? 0 });
@@ -599,7 +681,21 @@ function doResolveCombat(state: GameState): GameState {
       update.weapon = undefined;
     }
   }
+  // D-066 (A8): chi colpisce con lo scudo dalla posizione difensiva ne esce.
+  if (getShield(pa.weaponId) && attacker.defensiveStance) {
+    update.defensiveStance = false;
+  }
   newState = updateUnit(newState, attacker.id, update);
+  if (update.defensiveStance === false) {
+    newState = appendLog(newState, `${attacker.name} colpisce con lo scudo ed esce dalla posizione difensiva`);
+  }
+  // D-067 (A11): parare dalla posizione difensiva la fa cadere (la parata è attiva, niente RD dello scudo).
+  const parriedFromStance = !pa.isRanged && pa.defense?.type === 'parry' && target.defensiveStance;
+  if (parriedFromStance) {
+    newState = updateUnit(newState, target.id, { defensiveStance: false });
+    newState = appendLog(newState, `${target.name} para ed esce dalla posizione difensiva`);
+  }
+  const targetForDamage = parriedFromStance ? { ...target, defensiveStance: false } : target;
   if (!pa.isRanged && pa.defense && pa.defense.type !== 'none') {
     newState = updateUnit(newState, target.id, {
       dadiAzione: Math.max(0, target.dadiAzione - pa.defense.diceN),
@@ -623,7 +719,7 @@ function doResolveCombat(state: GameState): GameState {
     // (vedi composeRangedAttackRoll). NON ri-applicare RD al damage stage.
     const dmg = pa.isRanged
       ? { effectiveDamage: result.rawDamage, newHp: Math.max(0, target.hp - result.rawDamage) }
-      : applyDamageWithArmor(target, result.rawDamage);
+      : applyDamageWithArmor(targetForDamage, result.rawDamage);
     trackedEffectiveDamage = dmg.effectiveDamage;
     newState = updateUnit(newState, target.id, {
       hp: dmg.newHp,
@@ -736,6 +832,12 @@ function doResolveCombat(state: GameState): GameState {
     effectiveDamage: trackedEffectiveDamage,
   };
 
+  // D-070 (A13): vittoria subito, appena una squadra è tutta a terra (prima: solo a fine round).
+  const winner = checkGameOver(newState.units);
+  if (winner) {
+    newState = appendLog(newState, `Game over: vincitore ${winner === 'draw' ? 'pareggio' : `fazione ${winner}`}`);
+    return { ...newState, phase: 'game-over', winner, pendingAction: undefined, rngSeed: rng.getState(), lastResolution };
+  }
   return {
     ...newState,
     phase: 'choosing-action',

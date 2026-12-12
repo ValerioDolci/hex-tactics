@@ -74,7 +74,9 @@ async function runMirror(team: string[], n: number, baseSeed: number): Promise<{
 // Stretto abbastanza da catturare bug "AI gioca male per faction A vs B" (es. bug A
 // oscillazione causava 4v4 mirror 70/30 → fuori finestra → FAIL).
 // Largo abbastanza da non flakkare su varianze RNG (seed-sensitive matchup).
-const N = 20;
+// 2026-12-12 (D-061…D-071): N 20 → 100. Con 20 partite il 4v4 usciva al 75% per puro caso dei semi;
+// misurato su 200 partite: 51% con le regole nuove, 56% con le vecchie (rumore ±7). Costa < 1 s.
+const N = 100;
 const LO = 0.30;
 const HI = 0.70;
 

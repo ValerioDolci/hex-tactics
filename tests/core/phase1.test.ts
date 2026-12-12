@@ -146,7 +146,7 @@ describe('Fase 1 — Carica (awaiting-carica → CHOOSE_CARICA)', () => {
       faction: 'A',
       position: { col: 7, row: 9 },
       positionAtTurnStart: { col: 5, row: 9 },
-      weapon: 'lancia_2m_1h',
+      weapon: 'lancia_2m',
       slancio: 5,
     });
     a.actionTakenThisTurn = false;
@@ -163,7 +163,7 @@ describe('Fase 1 — Carica (awaiting-carica → CHOOSE_CARICA)', () => {
       type: 'DECLARE_ATTACK',
       attackerId: 'A',
       targetId: 'B',
-      weaponId: 'lancia_2m_1h',
+      weaponId: 'lancia_2m',
       attackModeIdx: 0,
       isRanged: false,
     });
@@ -177,7 +177,7 @@ describe('Fase 1 — Carica (awaiting-carica → CHOOSE_CARICA)', () => {
       faction: 'A',
       position: { col: 7, row: 9 },
       positionAtTurnStart: { col: 5, row: 9 },
-      weapon: 'lancia_2m_1h',
+      weapon: 'lancia_2m',
       slancio: 5,
     });
     a.actionTakenThisTurn = false;
@@ -193,7 +193,7 @@ describe('Fase 1 — Carica (awaiting-carica → CHOOSE_CARICA)', () => {
       type: 'DECLARE_ATTACK',
       attackerId: 'A',
       targetId: 'B',
-      weaponId: 'lancia_2m_1h',
+      weaponId: 'lancia_2m',
       attackModeIdx: 0,
       isRanged: false,
     });
@@ -211,7 +211,7 @@ describe('Fase 1 — Carica (awaiting-carica → CHOOSE_CARICA)', () => {
       faction: 'A',
       position: { col: 6, row: 9 }, // delta = 1
       positionAtTurnStart: { col: 5, row: 9 },
-      weapon: 'lancia_2m_1h',
+      weapon: 'lancia_2m',
       slancio: 5, // slancio alto, ma delta clampa a 1
     });
     a.actionTakenThisTurn = false;
@@ -227,7 +227,7 @@ describe('Fase 1 — Carica (awaiting-carica → CHOOSE_CARICA)', () => {
       type: 'DECLARE_ATTACK',
       attackerId: 'A',
       targetId: 'B',
-      weaponId: 'lancia_2m_1h',
+      weaponId: 'lancia_2m',
       attackModeIdx: 0,
       isRanged: false,
     });

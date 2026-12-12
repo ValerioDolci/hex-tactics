@@ -20,6 +20,8 @@ import { baseDistance } from '@core/hex/base';
 import {
   aiDecideAction,
   aiDecideAttackerDice,
+  aiDecideBidMovement,
+  aiDecideCarica,
   aiDecideDefense,
   aiDecideTurnStart,
 } from '@ai/basicAi';
@@ -77,6 +79,11 @@ function decideMoveByMode(state: GameState, unitId: string, mode: AiMode, mctsCo
         };
       }
       if (state.phase === 'resolving') return { type: 'RESOLVE_COMBAT' };
+      // 2026-12-12: carica e aste (prima il driver si fermava qui e la partita finiva in 'timeout').
+      if (state.phase === 'awaiting-carica') return { type: 'CHOOSE_CARICA', amount: aiDecideCarica(state, unitId) };
+      if (state.phase === 'awaiting-attacker-bid' || state.phase === 'awaiting-defender-bid') {
+        return { type: 'BID_MOVEMENT', amount: aiDecideBidMovement(state, unitId) };
+      }
       return { type: 'END_TURN' };
     }
     case 'utility': {
@@ -455,6 +462,20 @@ export function runBattle(
     }
     if (phase === 'resolving') {
       dispatch({ type: 'RESOLVE_COMBAT' });
+      continue;
+    }
+    // 2026-12-12: carica (decide chi attacca) e aste (decide chi punta). Prima il ciclo usciva qui
+    // e la partita contava come 'timeout': con D-061 le aste sono frequenti, quindi pesava di più.
+    if (phase === 'awaiting-carica' || phase === 'awaiting-attacker-bid' || phase === 'awaiting-defender-bid') {
+      const mip = state.moveInProgress;
+      const who = phase === 'awaiting-carica' ? activeUnitId : phase === 'awaiting-attacker-bid' ? mip?.unitId : mip?.defenderId;
+      const u = who ? state.units[who] : undefined;
+      if (!who || !u) break;
+      dispatch(decideMoveByMode(state, who, modeForFaction(u.faction), aiConfig.mctsConfig, weightsForFaction(u.faction), qctxForFaction(u.faction)));
+      if (state.phase === phase) {
+        // evento rifiutato o senza effetto: chiudi con 0 per non restare bloccati
+        dispatch(phase === 'awaiting-carica' ? { type: 'CHOOSE_CARICA', amount: 0 } : { type: 'BID_MOVEMENT', amount: 0 });
+      }
       continue;
     }
     break;

@@ -76,6 +76,9 @@ describe('combatNarrator', () => {
     let s = reduce(prev, { type: 'START_ROUND' });
     s = { ...s, turnOrder: ['A', 'B'], currentTurnIdx: 0, phase: 'turn-start' };
     s = reduce(s, { type: 'START_TURN', slancioDice: 2 });
+    // D-064: il motore ora rifiuta il tiro con l'arco scarico (gli archi partono scarichi, D-057):
+    // per provare il narratore del colpo a distanza l'arco va caricato.
+    s = { ...s, units: { ...s.units, A: { ...s.units.A!, weaponLoaded: true } } };
     // setup ranged attack
     s = reduce(s, {
       type: 'DECLARE_ATTACK',

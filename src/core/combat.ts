@@ -68,7 +68,9 @@ export interface CombatResult {
  */
 /**
  * Helper Fase 1: RD passive dello scudo offhand quando il difensore è in posizione
- * difensiva (parry.fixed × 2 applicato sia CaC sia ranged).
+ * difensiva (parry.fixed × 2).
+ * D-067 (A11): in mischia è una RIDUZIONE DEL DANNO (sommata all'armatura in applyDamageWithArmor),
+ * non più un malus al tiro d'attacco. A distanza resta al tiro (D-042/D-043: il tiro è il danno).
  * Senza stance: ritorna 0 (lo scudo passive ranged D-042 è gestito separatamente in ranged.ts).
  */
 export function getShieldPassiveRdCac(target: Unit): number {
@@ -137,23 +139,21 @@ export function composeAttackRoll(
     combined.fixed += options.caricaAmount;
   }
 
-  // Fase 1: target in defensive stance → sottrai scudo passive RD (CaC)
-  if (options.target) {
-    combined.fixed -= getShieldPassiveRdCac(options.target);
-  }
+  // D-067 (A11): la posizione difensiva del bersaglio NON tocca più il tiro: riduce il danno
+  // (vedi applyDamageWithArmor). `options.target` resta per compatibilità.
 
   return combined;
 }
 
 /**
  * Compone il Roll d'attacco "improvvisato" con uno SCUDO impugnato come arma.
- * Lo scudo non ha dadi propri (`diceVariable=0`): si usa solo `parry.fixed`.
- * D-051: attacco con offhand-scudo. NON consentito in posizione difensiva
- *   (regola: se sei in stance, lo scudo è "alzato" e non bludgeon-able).
+ * Lo scudo non ha dadi propri: si usa `attackFixedBonus` (tabella: piccolo +4, medio +8, pesante +8).
+ * D-066 (A8): ammesso anche in posizione difensiva (il reducer poi fa uscire dalla posizione).
+ *   Prima usava il valore di PARATA, non sommava la carica e in posizione difensiva rompeva il resolve.
  *
  * Rispetto a composeAttackRoll standard:
  * - Variabile: dadi PG soltanto (1-2 d6) + dadi PG forced via skill
- * - Fissa: 2 (PG) + parry.fixed dello scudo + skill match
+ * - Fissa: 2 (PG) + attackFixedBonus dello scudo + skill match + carica
  * - VariableMod: −impedimento PG (V2)
  */
 export function composeShieldAttackRoll(
@@ -161,16 +161,16 @@ export function composeShieldAttackRoll(
   shieldId: string,
   diceN: number,
   rng: Rng,
+  options: { caricaAmount?: number } = {},
 ): Roll | null {
-  if (attacker.defensiveStance) return null; // D-051: no attack se stance attiva
   const shield = getShield(shieldId);
   if (!shield) return null;
   const ctx = makeAttackContext(shieldId, shield.category);
   const pgDiceN = getActualDiceCount(attacker, ctx, diceN);
   const pgRoll = makeRoll(rng, pgDiceN, BASE_PG_FIXED);
-  // Solo fissa scudo (parry.fixed, niente dadi)
-  pgRoll.fixed += shield.parry.fixed;
+  pgRoll.fixed += shield.attackFixedBonus;
   pgRoll.fixed += countFlatBonuses(attacker.skills, ctx);
+  if (options.caricaAmount && options.caricaAmount > 0) pgRoll.fixed += options.caricaAmount;
   pgRoll.variableMod = (pgRoll.variableMod ?? 0) - getImpedimentTotal(attacker);
   return pgRoll;
 }
@@ -323,14 +323,15 @@ export function resolveNoDefense(attackerRoll: Roll): CombatResult {
 }
 
 /**
- * Applica i danni a un'unità tenendo conto della riduzione danno dell'armatura.
+ * Applica i danni a un'unità tenendo conto della riduzione danno dell'armatura
+ * e, in posizione difensiva, dello scudo (D-067: parry.fixed × 2, solo mischia).
  * Restituisce il danno effettivo applicato (per log).
  */
 export function applyDamageWithArmor(target: Unit, rawDamage: number): { effectiveDamage: number; newHp: number } {
-  let rd = 0;
+  let rd = getShieldPassiveRdCac(target);
   if (target.armor) {
     const armor = getArmor(target.armor);
-    if (armor) rd = armor.damageReduction;
+    if (armor) rd += armor.damageReduction;
   }
   const effective = Math.max(0, rawDamage - rd);
   const newHp = Math.max(0, target.hp - effective);

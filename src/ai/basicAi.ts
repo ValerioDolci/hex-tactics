@@ -197,6 +197,23 @@ export function aiDecideTurnStart(state: GameState, unitId: UnitId): {
 // I caller ora usano direttamente getImpedimentTotal(unit) di core/stats.ts
 // (single source of truth, evita drift Bug F).
 
+/**
+ * D-071 (A14): indice del modo d'attacco col valore atteso più alto (dadi arma × 3,5 + fisso).
+ * Prima l'AI usava sempre il modo 0: lo Spadaccino attaccava a 1 mano (+2) invece che a 2 (+6).
+ */
+export function bestAttackModeIdx(w: NonNullable<ReturnType<typeof getWeapon>>): number {
+  let best = 0;
+  let bestEv = -Infinity;
+  w.attackModes.forEach((m, i) => {
+    const ev = m.diceVariable * 3.5 + m.fixedBonus;
+    if (ev > bestEv) {
+      bestEv = ev;
+      best = i;
+    }
+  });
+  return best;
+}
+
 /** Decisione azione dopo START_TURN: attacco / movimento / end turn */
 export function aiDecideAction(state: GameState, unitId: UnitId): GameEvent {
   const me = state.units[unitId];
@@ -227,13 +244,14 @@ export function aiDecideAction(state: GameState, unitId: UnitId): GameEvent {
   if (canAct && w && meleeCapable) {
     const meleeRange = w.range?.reach ?? 0;
     if (dist <= meleeRange) {
+      const mi = bestAttackModeIdx(w);
       const attack: EventDeclareAttack = {
         type: 'DECLARE_ATTACK',
         attackerId: me.id,
         targetId: enemy.id,
         weaponId: w.id,
-        attackModeIdx: 0, // primo modo (sempre presente)
-        chosenStat: w.attackModes[0].stat === 'either' ? 'forza' : w.attackModes[0].stat,
+        attackModeIdx: mi, // D-071 (A14): il modo migliore (es. spada lunga a 2 mani), non sempre il primo
+        chosenStat: w.attackModes[mi].stat === 'either' ? 'forza' : w.attackModes[mi].stat,
         isRanged: false,
       };
       return attack;
@@ -244,13 +262,14 @@ export function aiDecideAction(state: GameState, unitId: UnitId): GameEvent {
   if (canAct && w && !inMeleeThreat) {
     const can = canFireRanged(me, enemy, w.id, state.units);
     if (can.ok) {
+      const mi = bestAttackModeIdx(w);
       const attack: EventDeclareAttack = {
         type: 'DECLARE_ATTACK',
         attackerId: me.id,
         targetId: enemy.id,
         weaponId: w.id,
-        attackModeIdx: 0,
-        chosenStat: w.attackModes[0].stat === 'either' ? 'agilità' : w.attackModes[0].stat,
+        attackModeIdx: mi,
+        chosenStat: w.attackModes[mi].stat === 'either' ? 'agilità' : w.attackModes[mi].stat,
         isRanged: true,
       };
       return attack;
@@ -427,7 +446,9 @@ export function aiDecideDefense(state: GameState, defenderId: UnitId): {
     const weapon = attacker?.weapon ? getWeapon(attacker.weapon) : null;
     const mode = weapon?.attackModes[pa.attackModeIdx];
     if (weapon && mode) {
-      const attackerDicePG = pa.attackerDice ?? 2;
+      // D-065 (A7): la scelta dei dadi d'attacco è privata (D-015): non si legge pa.attackerDice.
+      // Stima pubblica: 2 dadi, o meno se l'attaccante non ne ha (i dadi si scalano solo al resolve).
+      const attackerDicePG = Math.min(2, state.units[pa.attackerId]?.dadiAzione ?? 2);
       const armDice = mode.diceVariable;
       const totalAttackerDice = attackerDicePG + armDice;
       const armFix = mode.fixedBonus;

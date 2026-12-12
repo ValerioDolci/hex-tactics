@@ -16,7 +16,7 @@
 
 import { Unit } from '@entities/Unit';
 import { Rng } from '@utils/rng';
-import { makeRoll, rollTotal } from './dice';
+import { makeRoll, rollTotal, variableNegResidue } from './dice';
 import {
   countFlatBonuses,
   countMaxDiceExtra,
@@ -128,10 +128,11 @@ function applyTurnStartImpl(
     slancioRoll.fixed += countFlatBonuses(unit.skills, ctx);
     // V2: imp alla VARIABILE (non alla fissa). Slancio loss da residuo neg.
     slancioRoll.variableMod = (slancioRoll.variableMod ?? 0) - getImpedimentTotal(unit);
-    newSlancio = rollTotal(slancioRoll);
+    // D-068 (A9): come per ogni tiro, il residuo negativo dell'impedimento diventa perdita di slancio.
+    newSlancio = rollTotal(slancioRoll) - variableNegResidue(slancioRoll);
   } else {
-    // 0 dadi: niente tiro, slancio resta 0
-    newSlancio = 0;
+    // D-068 (A12): 0 dadi = niente tiro, ma lo slancio vale la parte fissa (l'agilità, BASE_PG_FIXED = 2).
+    newSlancio = BASE_PG_FIXED;
     if (onDiceRolled) onDiceRolled([]);
   }
 
@@ -140,6 +141,14 @@ function applyTurnStartImpl(
     newImpeto += newSlancio;
     newSlancio = 0;
   }
+
+  // 2026-05-05 NEW: cap dinamico impeto = HP_attuali + impeto_iniziale.
+  // Evita stallo "fuga reciproca per accumulare impeto all'infinito" (Nash degenere).
+  // Più HP perdi → meno cap → snowball pressure narrativa.
+  // D-063 (A3): il tetto si applica PRIMA del trasferimento, come nel percorso umano
+  // (START_TURN deferTransfer + IMPETO_TRANSFER): stessi numeri per AI e giocatore.
+  const capImpeto = unit.hp + computeInitialImpeto(unit);
+  newImpeto = Math.min(newImpeto, capImpeto);
 
   // 4. Transfer impeto → slancio (D-044): subito dopo il tiro, 1:1, gratuita.
   //    Floor scelta volontaria = 0 impeto. Cap superiore slancio = tiro massimo possibile.
@@ -150,12 +159,6 @@ function applyTurnStartImpl(
     newImpeto -= transferable;
     newSlancio += transferable;
   }
-
-  // 2026-05-05 NEW: cap dinamico impeto = HP_attuali + impeto_iniziale.
-  // Evita stallo "fuga reciproca per accumulare impeto all'infinito" (Nash degenere).
-  // Più HP perdi → meno cap → snowball pressure narrativa.
-  const capImpeto = unit.hp + computeInitialImpeto(unit);
-  newImpeto = Math.min(newImpeto, capImpeto);
 
   return {
     ...unit,
@@ -205,7 +208,9 @@ export function applyInitialSlancio(unit: Unit, rng: Rng): Unit {
   const slancioRoll = makeRoll(rng, actualDiceN, BASE_PG_FIXED);
   slancioRoll.fixed += countFlatBonuses(unit.skills, ctx);
   slancioRoll.variableMod = (slancioRoll.variableMod ?? 0) - getImpedimentTotal(unit);
-  const newSlancio = Math.max(0, rollTotal(slancioRoll));
+  // D-068 (A9): residuo negativo dell'impedimento = perdita di slancio; sotto 0 passa all'impeto.
+  const rawSlancio = rollTotal(slancioRoll) - variableNegResidue(slancioRoll);
+  const newSlancio = Math.max(0, rawSlancio);
   // Impeto iniziale = max teorico tiro slancio
   const impetoSetup = computeInitialImpeto(unit);
   // Armi ranged con reload partono SCARICHE
@@ -216,7 +221,7 @@ export function applyInitialSlancio(unit: Unit, rng: Rng): Unit {
       weaponLoaded = false;
     }
   }
-  return { ...unit, slancio: newSlancio, impeto: impetoSetup, impetoMax: impetoSetup, weaponLoaded };
+  return { ...unit, slancio: newSlancio, impeto: impetoSetup + Math.min(0, rawSlancio), impetoMax: impetoSetup, weaponLoaded };
 }
 
 /**

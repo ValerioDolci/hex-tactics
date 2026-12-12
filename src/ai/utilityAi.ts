@@ -216,7 +216,9 @@ export function scoreMove(
       const mode = w_att?.attackModes[pa.attackModeIdx];
       if (!attacker || !w_att || !mode) return move.defenseType === 'none' ? -2 : 0;
 
-      const attackerDicePG = pa.attackerDice ?? 2;
+      // D-065 (A7): la scelta dei dadi d'attacco è privata (D-015): non si legge pa.attackerDice.
+      // Stima pubblica: 2 dadi, o meno se l'attaccante non ne ha (i dadi si scalano solo al resolve).
+      const attackerDicePG = Math.min(2, attacker.dadiAzione);
       const armDice = mode.diceVariable;
       const armFix = mode.fixedBonus;
       // Stima expected attaccante: variabile (PG+arma)*3.5, fissa = 2 + armFix + skill - imp_attacker

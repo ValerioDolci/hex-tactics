@@ -17,9 +17,9 @@ import { unitFromPreset, getPreset } from '@data/presets';
 import { loadAllBuilds, unitFromBuild } from '@data/builds';
 import { BattleSetup } from '@persistence/storage';
 import { createInitialState, GameState } from '@core/state';
-import { reduce } from '@core/reducer';
+import { reduce, attackDiceCap, defenseDiceCap } from '@core/reducer';
 import { GameEvent } from '@core/events';
-import { getMaxSlancioRoll } from '@core/turn';
+import { getMaxSlancioRoll, computeDiceRecovery } from '@core/turn';
 import {
   countFlatBonuses,
   countForcedExtraDice,
@@ -1085,7 +1085,9 @@ export class BattleScene extends Phaser.Scene {
     const unit = this.state.units[unitId];
     if (!unit) return;
     const ctx = makeSlancioContext();
-    const maxN = 2 + countMaxDiceExtra(unit.skills, ctx);
+    // Il reducer limita i dadi a quelli disponibili dopo il recupero: la UI mostra lo stesso tetto.
+    const pool = Math.min(unit.dadiAzioneMax, unit.dadiAzione + (unit.turnsPlayed === 0 ? 0 : computeDiceRecovery(unit)));
+    const maxN = Math.min(2 + countMaxDiceExtra(unit.skills, ctx), pool);
     const choices = Array.from({ length: maxN + 1 }, (_, i) => i);
 
     // Costruisci breakdown
@@ -1093,7 +1095,8 @@ export class BattleScene extends Phaser.Scene {
     const forced = countForcedExtraDice(unit.skills, ctx);
     const imp = getImpedimentTotal(unit);
     const info: string[] = [
-      `Base: 0-${maxN} d6 + 2 fissi`,
+      `Base: 0-${maxN} d6 + 2 fissi (ogni dado costa un dado azione)`,
+      `Con 0 dadi lo slancio vale 2: l'agilità (D-068)`,
     ];
     if (forced > 0) info.push(`+${forced} dado/i forzati (skill)`);
     if (flatBonus > 0) info.push(`+${flatBonus} al tiro (skill)`);
@@ -1292,11 +1295,11 @@ export class BattleScene extends Phaser.Scene {
           }
         } else if (offS) {
           // Scudo in offhand: bludgeon attack, no dadi arma, solo parry.fixed
-          const label = `Bludgeon ${enemy.name} (offhand: ${offS.name}, +${offS.parry.fixed} fissi)`;
+          // D-066 (A8): valore d'attacco dello scudo; in posizione difensiva si può, ma se ne esce.
+          const label = `Colpo di scudo a ${enemy.name} (${offS.name}, +${offS.attackFixedBonus} fissi)${unit.defensiveStance ? ' — esci dalla posizione difensiva' : ''}`;
           let reason: string | null = null;
           if (unit.dadiAzione < 1) reason = 'no dadi';
           else if (dist > 1) reason = `fuori portata (${dist} > 1)`;
-          else if (unit.defensiveStance) reason = 'in stance difensiva';
           addItem(
             label,
             () => this.startAttackFlow(unit.id, enemy.id, offS.id, 0, undefined, false),
@@ -1453,17 +1456,11 @@ export class BattleScene extends Phaser.Scene {
       if (other.slancio <= 0) continue;
       if (!other.weapon) continue;
       const w = getWeapon(other.weapon);
-      if (!w || !w.range || w.range.reach == null || w.range.reach < 4) continue;
-      // Tutti gli hex entro reach del centro nemico
+      // D-061 (A1): ogni arma da mischia (portata ≥ 1), distanza basetta-basetta come il reducer
+      if (!w || !w.range || w.range.reach == null || w.range.reach < 1) continue;
       const reach = w.range.reach;
       const otherPos = other.position;
-      const inThreatRange = reachHexes.filter(
-        (h) => Math.max(
-          Math.abs(h.q - otherPos.q),
-          Math.abs(h.r - otherPos.r),
-          Math.abs((h.q + h.r) - (otherPos.q + otherPos.r)),
-        ) <= reach,
-      );
+      const inThreatRange = reachHexes.filter((h) => baseDistance(otherPos, h) <= reach);
       threatHexes.push(...inThreatRange);
     }
     this.board.setHighlightedThreat(threatHexes);
@@ -1534,11 +1531,13 @@ export class BattleScene extends Phaser.Scene {
   ): void {
     const attacker = this.state.units[attackerId];
     const target = this.state.units[targetId];
-    const weapon = getWeapon(weaponId)!;
-    const mode = weapon.attackModes[modeIdx];
-    const ctx = makeAttackContext(weaponId, weapon.category, chosenStat);
-    const standardMax = 2 + countMaxDiceExtra(attacker.skills, ctx);
-    const maxN = Math.min(attacker.dadiAzione, standardMax);
+    // Può essere uno scudo (colpo di scudo): prima qui `getWeapon(id)!` rompeva la UI.
+    const weapon = getWeapon(weaponId);
+    const shield = weapon ? undefined : getShield(weaponId);
+    const mode = weapon?.attackModes[modeIdx];
+    const ctx = weapon ? makeAttackContext(weaponId, weapon.category, chosenStat) : makeAttackContext(weaponId, shield!.category);
+    // D-064 (A4, A6): stesso tetto del motore — 2 + skill, +1 se il modo è a 2 mani, entro i dadi azione.
+    const maxN = attackDiceCap(attacker, weaponId, modeIdx, chosenStat);
     const minN = Math.min(1, maxN);
     const choices: number[] = [];
     for (let i = minN; i <= maxN; i++) choices.push(i);
@@ -1549,9 +1548,11 @@ export class BattleScene extends Phaser.Scene {
     const imp = getImpedimentTotal(attacker);
     const carica = this.state.pendingAction?.caricaAmount ?? 0;
     const info: string[] = [
-      `Arma: ${weapon.name} — ${mode.label}`,
-      `Tiro PG: 1-${maxN} d6 + 2 fissi  (pool dadi: ${attacker.dadiAzione}, cap regola: ${standardMax})`,
-      `Bonus arma: ${mode.diceVariable > 0 ? `+${mode.diceVariable}d6 ` : ''}+${mode.fixedBonus} fissi`,
+      weapon && mode ? `Arma: ${weapon.name} — ${mode.label}${mode.isTwoHanded ? ' (2 mani: +1 dado)' : ''}` : `Colpo di scudo: ${shield!.name}`,
+      `Tiro PG: 1-${maxN} d6 + 2 fissi  (pool dadi: ${attacker.dadiAzione})`,
+      weapon && mode
+        ? `Bonus arma: ${mode.diceVariable > 0 ? `+${mode.diceVariable}d6 ` : ''}+${mode.fixedBonus} fissi`
+        : `Bonus scudo: +${shield!.attackFixedBonus} fissi`,
     ];
     if (forced > 0) info.push(`+${forced} dado/i forzati (skill)`);
     if (flat > 0) info.push(`+${flat} al tiro (skill)`);
@@ -1562,7 +1563,7 @@ export class BattleScene extends Phaser.Scene {
     // (formula da composeRangedAttackRoll in core/ranged.ts:130)
     if (isRanged) {
       const los = computeLoS(attacker, target, this.state.units);
-      const N = weapon.range?.rangedDivisor ?? 3;
+      const N = weapon?.range?.rangedDivisor ?? 3;
       const distMalus = Math.floor(los.distance / N);
       const targetSlancio = target.slancio;
       const moveMalus = attacker.hexMovedThisTurn ?? 0;
@@ -1760,7 +1761,7 @@ export class BattleScene extends Phaser.Scene {
     }
 
     const def = mip.defenderId ? this.state.units[mip.defenderId] : null;
-    const maxB = atk.slancio;
+    const maxB = Math.max(0, atk.slancio - 1); // D-052: 1 slancio resta per il passo
     const choices: number[] = [];
     for (let i = 0; i <= maxB; i++) choices.push(i);
 
@@ -1769,8 +1770,8 @@ export class BattleScene extends Phaser.Scene {
       subtitle: `Tenta di passare la zona di controllo${def ? ` di ${def.name}` : ''}. Puntata 0..${maxB}`,
       infoLines: [
         `Slancio attuale: ${atk.slancio}`,
-        `Vince chi punta più alto (parità → attaccante).`,
-        `Entrambi pagano la propria puntata in slancio.`,
+        `Vince chi punta più alto; a parità vince il difensore (D-052).`,
+        `Paghi 1 slancio per il passo + la tua puntata; il difensore paga la sua.`,
         `La tua scelta resta privata fino alla rivelazione.`,
       ],
       choices,
@@ -1812,8 +1813,8 @@ export class BattleScene extends Phaser.Scene {
         subtitle: `${atk.name} prova ad attraversare. Puntata 0..${maxB}`,
         infoLines: [
           `Slancio attuale: ${def.slancio}`,
-          `Vince chi punta più alto (parità → attaccante).`,
-          `Entrambi pagano la propria puntata in slancio.`,
+          `Vince chi punta più alto; a parità vinci tu (difensore, D-052).`,
+          `Paghi la tua puntata; chi passa paga 1 + la sua.`,
         ],
         choices,
         onChoose: (n) => {
@@ -1862,6 +1863,9 @@ export class BattleScene extends Phaser.Scene {
       }
     }
     defenseTypes.push({ label: 'Niente difesa', type: 'none' });
+    // D-064 (A4): senza dadi azione niente difesa attiva. D-067 (A11): parare fa uscire dalla posizione difensiva.
+    if (target.dadiAzione < 1) defenseTypes.splice(0, defenseTypes.length - 1);
+    if (target.defensiveStance) for (const d of defenseTypes) if (d.type === 'parry') d.label += ' — esci dalla posizione difensiva';
 
     const items: ActionMenuItem[] = defenseTypes.map((d) => ({
       label: d.label,
@@ -1882,7 +1886,7 @@ export class BattleScene extends Phaser.Scene {
                 ? getWeapon(target.weapon!)?.category
                 : (getWeapon(target.offhand!)?.category ?? getShield(target.offhand!)?.category))!,
             );
-        const maxN = Math.min(target.dadiAzione, 2 + countMaxDiceExtra(target.skills, ctx));
+        const maxN = defenseDiceCap(target, d.type, d.parryWith); // D-064: +1 con arma a 2 mani
         const minN = Math.min(1, maxN);
         const choices: number[] = [];
         for (let i = minN; i <= maxN; i++) choices.push(i);
